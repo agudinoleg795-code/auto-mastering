@@ -1,83 +1,49 @@
-name: Clean Modal and Crystal Audio
+name: Add Fullscreen Ad
 on:
-  push:
-    paths:
-      - '.github/workflows/update.yml'
-permissions:
-  contents: write
+  workflow_dispatch:
 jobs:
   patch:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Remove ad box, clean export audio and add subtle studio width
+      - name: Inject Fullscreen Ad after download
         run: |
-          python3 - << 'EOF'
-          import glob, re
+          python3 -c '
+          with open("index.html", "r", encoding="utf-8") as f:
+              html = f.read()
 
-          files = glob.glob('**/*.html', recursive=True) + glob.glob('**/*.js', recursive=True)
-          changed_files = []
-
-          studio_air = """
-          // Subtle Studio Air & Width (Mastering-grade: mono bass, 3.5% airy side)
-          const studioAirDry = ctx.createGain();
-          const studioAirWet = ctx.createGain();
-          const studioAirHpf = ctx.createBiquadFilter();
-          const studioAirDelay = ctx.createDelay(0.05);
-
-          studioAirHpf.type = 'highpass';
-          studioAirHpf.frequency.value = 320;
-          studioAirDelay.delayTime.value = 0.014;
-          studioAirDry.gain.value = 0.985;
-          studioAirWet.gain.value = 0.035;
+          ad_code = """
+          setTimeout(() => {
+              if (window.yaContextCb) {
+                  window.yaContextCb.push(() => {
+                      Ya.Context.AdvManager.render({
+                          "blockId": "R-A-20663125-1",
+                          "type": "fullscreen",
+                          "platform": "touch"
+                      });
+                  });
+              }
+          }, 1500);
           """
 
-          for path in files:
-              with open(path, 'r', encoding='utf-8') as f:
-                  orig = f.read()
-              s = orig
+          if "R-A-20663125-1" not in html:
+              if ".click();" in html:
+                  idx = html.rfind(".click();")
+                  end_line = html.find("\n", idx)
+                  html = html[:end_line+1] + ad_code + html[end_line+1:]
+              elif "a.download" in html:
+                  idx = html.rfind("a.download")
+                  end_line = html.find("\n", idx)
+                  html = html[:end_line+1] + ad_code + html[end_line+1:]
 
-              # 1. Удаляем рекламный блок Яндекс РСЯ
-              s = re.sub(r'<div[^>]*class=["\']ad-slot["\'][^>]*>.*?</div>', '', s, flags=re.DOTALL)
-
-              # 2. Смягчаем сатурацию, параллельную компрессию и лимитер
-              s = re.sub(r'const\s+effDrive\s*=.*?;', 'const effDrive = Math.max(1.01, 1 + (cfg.drive - 1) * intensity * 0.25);', s)
-              s = re.sub(r'nyGain\.gain\.value\s*=.*?;', 'nyGain.gain.value = Math.min(0.35, cfg.nyMix * intensity * 0.4);', s)
-              s = re.sub(r'makeupGain\.gain\.value\s*=.*?;', 'makeupGain.gain.value = 1 + (cfg.gain - 1) * Math.min(0.75, intensity * 0.55);', s)
-              s = re.sub(r'brickwall\.threshold\.value\s*=.*?;', 'brickwall.threshold.value = -1.8;', s)
-              s = re.sub(r'brickwall\.knee\.value\s*=.*?;', 'brickwall.knee.value = 4;', s)
-
-              # 3. Встраиваем деликатный студийный воздух перед brickwall (без размытия атаки)
-              if 'studioAirDry' not in s and 'makeupGain.connect(brickwall);' in s:
-                  s = s.replace(
-                      'makeupGain.connect(brickwall);',
-                      studio_air + '\n'
-                      'makeupGain.connect(studioAirDry);\n'
-                      'makeupGain.connect(studioAirHpf);\n'
-                      'studioAirHpf.connect(studioAirDelay);\n'
-                      'studioAirDelay.connect(studioAirWet);\n'
-                      'studioAirDry.connect(brickwall);\n'
-                      'studioAirWet.connect(brickwall);'
-                  )
-
-              if s != orig:
-                  with open(path, 'w', encoding='utf-8') as f:
-                      f.write(s)
-                  changed_files.append(path)
-                  print(f"Обновлен файл: {path}")
-
-          if not changed_files:
-              print("ВНИМАНИЕ: совпадений не найдено ни в одном файле.")
-          EOF
-      - name: Commit clean UI and audio
+          with open("index.html", "w", encoding="utf-8") as f:
+              f.write(html)
+          '
+      - name: Commit changes
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@https://github.com"
-          git add .
-          if ! git diff --cached --quiet; then
-            git commit -m "Clean UI, crystal audio and subtle studio air"
-            git push
-          else
-            echo "Нет изменений для коммита"
-          fi
+          git add index.html
+          git diff --staged --quiet || git commit -m "Add fullscreen ad after download"
+          git push
           
