@@ -1,0 +1,44 @@
+name: Patch Mastering
+on:
+  push:
+    paths:
+      - '.github/workflows/update.yml'
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply surgical fixes
+        run: |
+          python3 - << 'EOF'
+          with open('index.html', 'r', encoding='utf-8') as f:
+              s = f.read()
+
+          s = s.replace("new (window.AudioContext || window.webkitAudioContext)()", "new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' })")
+          s = s.replace("{ file, preset, intensity }, 'lastSession'", "{ file, preset, intensity, savedAt: Date.now() }, 'lastSession'")
+          s = s.replace("if (data && data.file) {", "if (data && data.file && (!data.savedAt || Date.now() - data.savedAt > 120000)) { indexedDB.open('AutoMasteringDB', 1).onsuccess = ev => ev.target.result.transaction('state', 'readwrite').objectStore('state').delete('lastSession'); return; }\n        if (data && data.file) {")
+          s = s.replace("const intensityScale = (intensityPct / 50);", "const intensityScale = 0.15 + Math.pow((intensityPct - 15) / 85, 1.35) * 2.35;")
+          s = s.replace("glueComp.threshold.value = -16;", "glueComp.threshold.value = Math.max(-32, -14 - intensity * 7);")
+          s = s.replace("nyComp.threshold.value = -26;", "nyComp.threshold.value = Math.max(-38, -22 - intensity * 7);")
+          s = s.replace("subShelf.gain.value = cfg.subGain * intensity;", "subShelf.gain.value = Math.max(-12, Math.min(15, cfg.subGain * intensity * 1.25));")
+          s = s.replace("presPeak.gain.value = cfg.presGain * intensity;", "presPeak.gain.value = Math.max(-10, Math.min(13, cfg.presGain * intensity * 1.25));")
+          s = s.replace("airShelf.gain.value = cfg.airGain * intensity;", "airShelf.gain.value = Math.max(-14, Math.min(15, cfg.airGain * intensity * 1.25));")
+          s = s.replace("const effDrive = 1 + (cfg.drive - 1) * intensity;", "const effDrive = Math.max(1.02, 1 + (cfg.drive - 1) * intensity * 1.35);")
+
+          old_dl = "  finishModalBtn.onclick = () => {\n    const a = document.createElement('a');\n    a.href = downloadUrl;\n    a.download = `${originalName}_${selectedPreset}_${bitDepth}bit.wav`;\n    a.click();\n    renderModal.style.display = 'none';\n  };"
+          new_dl = "  const YANDEX_BLOCK_ID = 'R-A-XXXXXX-1';\n  finishModalBtn.onclick = () => {\n    let done = false;\n    const go = () => { if (done) return; done = true; const a = document.createElement('a'); a.href = downloadUrl; a.download = `${originalName}_${selectedPreset}_${bitDepth}bit.wav`; a.click(); renderModal.style.display = 'none'; };\n    if (window.yaContextCb && YANDEX_BLOCK_ID !== 'R-A-XXXXXX-1') {\n      const t = setTimeout(go, 4500);\n      window.yaContextCb.push(() => { Ya.Context.AdvManager.render({ blockId: YANDEX_BLOCK_ID, type: 'fullscreen', platform: 'touch', onClose: () => { clearTimeout(t); go(); }, onError: () => { clearTimeout(t); go(); } }); });\n    } else { go(); }\n  };"
+
+          s = s.replace(old_dl, new_dl)
+          with open('index.html', 'w', encoding='utf-8') as f:
+              f.write(s)
+          EOF
+      - name: Commit changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@github.com"
+          git add index.html
+          git commit -m "Apply DSP, 2m memory, and YAN fullscreen ad"
+          git push
+          
