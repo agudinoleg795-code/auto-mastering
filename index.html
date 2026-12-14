@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auto-Mastering — Audio Processing Suite</title>
+  <link rel="icon" type="image/png" href="icon.png" />
+  <script>window.yaContextCb=window.yaContextCb||[]</script>
+  <script src="https://yandex.ru" async></script>
+  <style>
+    :root {
+      --gold: #f5b041;
+      --gold-bright: #ffd27d;
+      --gold-glow: rgba(245, 176, 65, 0.35);
+      --blue-glow: rgba(93, 173, 226, 0.25);
+      --glass: rgba(15, 19, 27, 0.72);
+      --glass-card: rgba(22, 27, 38, 0.65);
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #f4f6f9;
+      --muted: #9aa3b2;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+    body {
+      background: #090b10 url('bg.png') center center / cover no-repeat fixed;
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 18px 14px 36px;
+    }
+    .app-wrap { width: 100%; max-width: 460px; display: flex; flex-direction: column; gap: 14px; }
+    .header { display: flex; align-items: center; justify-content: space-between; padding: 4px 2px; }
+    .icon-circle {
+      width: 38px; height: 38px; border-radius: 50%; background: var(--glass);
+      border: 1px solid var(--border); display: flex; align-items: center; justify-content: center;
+      color: var(--muted); cursor: pointer; backdrop-filter: blur(10px); transition: 0.2s;
+    }
+    .icon-circle:hover { border-color: var(--gold); color: var(--gold); }
+    .brand { text-align: center; display: flex; flex-direction: column; align-items: center; }
+    .brand-logo {
+      width: 46px; height: 46px; border-radius: 13px; object-fit: cover; margin-bottom: 4px;
+      box-shadow: 0 0 18px var(--gold-glow); border: 1px solid rgba(245, 176, 65, 0.45);
+    }
+    .brand h1 { font-size: 24px; font-weight: 600; letter-spacing: 0.5px; color: #fff; }
+    .brand span { font-size: 10px; letter-spacing: 2.2px; color: var(--muted); text-transform: uppercase; margin-top: 2px; }
+    .ab-pill {
+      display: flex; background: var(--glass); border: 1px solid var(--border);
+      border-radius: 99px; padding: 4px; backdrop-filter: blur(12px); width: 86%; margin: 0 auto;
+    }
+    .ab-btn {
+      flex: 1; padding: 9px 12px; border: 1px solid transparent; border-radius: 99px;
+      background: transparent; color: var(--muted); font-size: 14px; font-weight: 500; cursor: pointer; transition: 0.25s;
+    }
+    .ab-btn.active {
+      background: linear-gradient(180deg, rgba(245, 176, 65, 0.28), rgba(245, 176, 65, 0.1));
+      border-color: var(--gold); color: #fff; box-shadow: 0 0 16px var(--gold-glow);
+    }
+    .glass-panel {
+      background: var(--glass); border: 1px solid var(--border); border-radius: 20px;
+      padding: 16px; backdrop-filter: blur(14px); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .panel-title { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 500; color: #fff; }
+    .panel-sub { font-size: 12px; color: var(--muted); }
+    .presets-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; }
+    @media (max-width: 380px) { .presets-grid { grid-template-columns: repeat(2, 1fr); } }
+    .preset-item {
+      background: var(--glass-card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 12px 6px; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 7px; cursor: pointer; transition: 0.2s; text-align: center;
+    }
+    .preset-item:hover { border-color: rgba(255, 255, 255, 0.28); transform: translateY(-1px); }
+    .preset-item.active {
+      border-color: var(--gold);
+      background: radial-gradient(circle at center, rgba(245, 176, 65, 0.22), rgba(22, 27, 38, 0.8));
+      box-shadow: 0 0 16px var(--gold-glow), inset 0 0 10px rgba(245, 176, 65, 0.15);
+    }
+    .preset-item svg { width: 28px; height: 28px; transition: 0.2s; }
+    .preset-item span { font-size: 11.5px; font-weight: 500; color: #e5e7eb; }
+    .preset-item.active span { color: #fff; font-weight: 600; }
+    .intensity-box { margin-top: 14px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .slider-wrap { position: relative; margin: 10px 0 6px; }
+    input[type="range"] {
+      -webkit-appearance: none; width: 100%; height: 5px; border-radius: 99px;
+      background: linear-gradient(90deg, var(--gold) 58%, rgba(255,255,255,0.15) 58%);
+      outline: none; cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%;
+      background: var(--gold-bright); border: 2px solid #fff; box-shadow: 0 0 12px var(--gold); cursor: pointer;
+    }
+    .slider-labels { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); }
+    .upload-btn {
+      display: flex; align-items: center; justify-content: center; gap: 12px;
+      background: linear-gradient(180deg, rgba(30, 38, 52, 0.78), rgba(18, 22, 32, 0.85));
+      border: 1px solid rgba(133, 193, 233, 0.35); box-shadow: 0 0 20px var(--blue-glow);
+      border-radius: 18px; padding: 15px 18px; cursor: pointer; backdrop-filter: blur(12px); transition: 0.2s;
+    }
+    .upload-btn:hover { border-color: var(--gold); box-shadow: 0 0 22px var(--gold-glow); }
+    .upload-btn input { display: none; }
+    .upload-text { text-align: left; }
+    .upload-text strong { display: block; font-size: 15px; font-weight: 600; color: #fff; }
+    .upload-text small { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .player-panel { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+    .play-circle {
+      width: 44px; height: 44px; border-radius: 50%; border: 1.5px solid var(--gold);
+      background: radial-gradient(circle, rgba(245,176,65,0.22), transparent); color: var(--gold-bright);
+      display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;
+      box-shadow: 0 0 14px var(--gold-glow); transition: 0.2s;
+    }
+    .play-circle:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
+    .wave-box { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+    canvas#waveCanvas { width: 100%; height: 42px; cursor: pointer; display: block; }
+    .time-row { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .export-btn {
+      width: 100%; padding: 15px; border-radius: 99px; border: 1px solid rgba(133, 193, 233, 0.4);
+      background: linear-gradient(180deg, rgba(28, 36, 50, 0.85), rgba(16, 20, 30, 0.92));
+      box-shadow: 0 0 22px var(--blue-glow); color: #fff; font-size: 15px; font-weight: 600;
+      display: flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer;
+      backdrop-filter: blur(12px); transition: 0.2s;
+    }
+    .export-btn:hover:not(:disabled) { border-color: var(--gold); box-shadow: 0 0 24px var(--gold-glow); }
+    .export-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .modal-overlay {
+      display: none; position: fixed; inset: 0; background: rgba(5, 7, 11, 0.88);
+      z-index: 999; align-items: center; justify-content: center; padding: 16px; backdrop-filter: blur(8px);
+    }
+    .modal-card {
+      background: #141822; border: 1px solid var(--border); border-radius: 20px; width: 100%;
+      max-width: 420px; padding: 20px; text-align: center; box-shadow: 0 16px 40px rgba(0,0,0,0.6);
+    }
+    .modal-card h3 { font-size: 17px; margin-bottom: 10px; color: #fff; }
+    .modal-card p { font-size: 13px; color: var(--muted); line-height: 1.45; margin-bottom: 14px; }
+    .bit-switch { display: flex; gap: 8px; margin-bottom: 16px; }
+    .bit-opt { flex: 1; padding: 10px; border-radius: 10px; border: 1px solid var(--border); background: #0e1118; color: var(--muted); font-weight: 600; cursor: pointer; }
+    .bit-opt.active { border-color: var(--gold); color: #fff; background: rgba(245,176,65,0.15); }
+    .progress-wrap { width: 100%; height: 8px; background: #0d1017; border-radius: 99px; overflow: hidden; margin: 12px 0; }
+    .progress-bar { width: 0%; height: 100%; background: linear-gradient(90deg, var(--gold), var(--gold-bright)); transition: width 0.2s; }
+    .ad-slot {
+      min-height: 250px; background: #0b0d13; border: 1px dashed rgba(255,255,255,0.15); border-radius: 12px;
+      display: flex; align-items: center; justify-content: center; margin: 12px 0; color: var(--muted); font-size: 12px; overflow: hidden;
+    }
+    .modal-action-btn {
+      width: 100%; padding: 13px; border-radius: 12px; border: none;
+      background: linear-gradient(135deg, #f5b041, #e67e22); color: #111; font-weight: 700; font-size: 14px; cursor: pointer;
+    }
+  </style>
+  </head>
+  <body>
+
+<div class="app-wrap">
+  <div class="header">
+    <button class="icon-circle" id="settingsBtn" title="Настройки WAV">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+      </svg>
+    </button>
+
+    <div class="brand">
+      <img src="icon.png" alt="Logo" class="brand-logo" onerror="this.style.display='none'" />
+      <h1>Mastering</h1>
+      <span>Audio Processing Suite</span>
+    </div>
+
+    <button class="icon-circle" id="infoBtn" title="О движке">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>
+      </svg>
+    </button>
+  </div>
+
+  <div class="ab-pill">
+    <button class="ab-btn" id="btnOriginal">Original</button>
+    <button class="ab-btn active" id="btnMastered">Mastered</button>
+  </div>
+
+  <div class="glass-panel">
+    <div class="panel-head">
+      <div class="panel-title">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f5b041" stroke-width="2">
+          <polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>
+        </svg>
+        Presets
+      </div>
+      <div class="panel-sub" id="bitBadge">8 presets • 24-bit</div>
+    </div>
+
+    <div class="presets-grid" id="presetsGrid">
+      <div class="preset-item active" data-preset="universal">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#f5b041" stroke-width="1.8" stroke-linecap="round">
+          <circle cx="12" cy="13" r="6"/><line x1="12" y1="13" x2="15" y2="9.5"/>
+          <path d="M5.5 7.5A9 9 0 0 1 18.5 7.5" stroke-dasharray="2 3"/>
+        </svg>
+        <span>Universal</span>
+      </div>
+
+      <div class="preset-item" data-preset="fire">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#ff6b35" stroke-width="1.8" stroke-linecap="round">
+          <circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>
+          <path d="M2 8a12 12 0 0 0 0 8M22 8a12 12 0 0 1 0 8"/>
+        </svg>
+        <span>Fire</span>
+      </div>
+
+      <div class="preset-item" data-preset="clarity">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#5dade2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="12 3 3 19 21 19"/><line x1="2" y1="13" x2="8" y2="13"/>
+          <line x1="16" y1="11" x2="22" y2="9"/><line x1="17" y1="14" x2="22" y2="15"/>
+        </svg>
+        <span>Clarity</span>
+      </div>
+
+      <div class="preset-item" data-preset="tape">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#e67e22" stroke-width="1.8" stroke-linecap="round">
+          <circle cx="7.5" cy="10.5" r="4.5"/><circle cx="16.5" cy="10.5" r="4.5"/>
+          <circle cx="7.5" cy="10.5" r="1.2"/><circle cx="16.5" cy="10.5" r="1.2"/>
+          <path d="M4 14.5L7 18h10l3-3.5"/>
+        </svg>
+        <span>Tape</span>
+      </div>
+
+      <div class="preset-item" data-preset="punch">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#d966ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="2 13 6 13 8 7 11 19 14 4 16 15 18 11 22 11"/>
+        </svg>
+        <span>Punch</span>
+      </div>
+
+      <div class="preset-item" data-preset="spatial">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#48c9b0" stroke-width="1.8">
+          <circle cx="12" cy="12" r="8.5"/><ellipse cx="12" cy="12" rx="8.5" ry="3.2"/>
+          <ellipse cx="12" cy="12" rx="3.2" ry="8.5"/>
+        </svg>
+        <span>Spatial</span>
+      </div>
+
+      <div class="preset-item" data-preset="natural">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#58d68d" stroke-width="1.8" stroke-linecap="round">
+          <path d="M8 4v7a4 4 0 0 0 8 0V4"/><line x1="12" y1="15" x2="12" y2="21"/>
+          <line x1="9" y1="21" x2="15" y2="21"/><path d="M4.5 7a6 6 0 0 0 0 6M19.5 7a6 6 0 0 1 0 6"/>
+        </svg>
+        <span>Natural</span>
+      </div>
+
+      <div class="preset-item" data-preset="cinematic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#f7dc6f" stroke-width="1.8" stroke-linecap="round">
+          <rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><circle cx="12" cy="12" r="3.5"/>
+          <line x1="2.5" y1="9" x2="6" y2="9"/><line x1="18" y1="15" x2="21.5" y2="15"/>
+        </svg>
+        <span>Cinematic</span>
+      </div>
+    </div>
+
+    <div class="intensity-box">
+      <div class="panel-head" style="margin-bottom: 4px;">
+        <div class="panel-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f5b041" stroke-width="2" stroke-linecap="round">
+            <line x1="4" y1="10" x2="4" y2="14"/><line x1="8" y1="6" x2="8" y2="18"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="16" y1="7" x2="16" y2="17"/><line x1="20" y1="10" x2="20" y2="14"/>
+          </svg>
+          Intensity
+        </div>
+        <div class="panel-sub" id="intValue" style="color: #fff; font-weight: 600;">65%</div>
+      </div>
+      <div class="slider-wrap">
+        <input type="range" id="intensitySlider" min="15" max="100" value="65" />
+      </div>
+      <div class="slider-labels">
+        <span>Light</span><span>Normal</span><span>Heavy</span>
+      </div>
+    </div>
+  </div>
+
+  <label class="upload-btn">
+    <input type="file" id="audioInput" accept="audio/*" />
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#aed6f1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+    </svg>
+    <div class="upload-text">
+      <strong id="uploadTitle">Upload Audio</strong>
+      <small id="uploadSub">MP3 • WAV • FLAC • M4A</small>
+    </div>
+  </label>
+
+  <div class="glass-panel player-panel">
+    <button class="play-circle" id="playBtn" disabled>
+      <svg id="playIcon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+        <polygon points="6 4 20 12 6 20 6 4"/>
+      </svg>
+    </button>
+    <div class="wave-box">
+      <canvas id="waveCanvas" width="600" height="84"></canvas>
+      <div class="time-row">
+        <span id="curTime">00:00</span>
+        <span id="totTime">00:00</span>
+      </div>
+    </div>
+  </div>
+
+  <button class="export-btn" id="exportBtn" disabled>
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+    </svg>
+    Export Mastered Track
+  </button>
+</div>
+
+<div class="modal-overlay" id="settingsModal">
+  <div class="modal-card">
+    <h3>Настройки вывода WAV</h3>
+    <p>Выбери разрядность финального студийного файла:</p>
+    <div class="bit-switch">
+      <button class="bit-opt active" data-bit="24">24-bit Studio WAV</button>
+      <button class="bit-opt" data-bit="16">16-bit CD WAV</button>
+    </div>
+    <button class="modal-action-btn" onclick="document.getElementById('settingsModal').style.display='none'">Готово</button>
+  </div>
+</div>
+
+<div class="modal-overlay" id="infoModal">
+  <div class="modal-card">
+    <h3>Studio Mastering DSP</h3>
+    <p>Обработка идёт локально в браузере в 32-bit float без потери качества: 4-полосный EQ, многополосный компрессор, параллельная NY-накачка, 4x-сатуратор, Mid/Side расширитель и лимитер -0.3 dBFS.</p>
+    <button class="modal-action-btn" onclick="document.getElementById('infoModal').style.display='none'">Понятно</button>
+  </div>
+</div>
+
+<div class="modal-overlay" id="renderModal">
+  <div class="modal-card">
+    <h3 id="renderTitle">Студийный мастеринг... 0%</h3>
+    <div class="progress-wrap"><div class="progress-bar" id="progressBar"></div></div>
+    <div class="ad-slot" id="yandex_rtb_R-A-XXXXXX-1">Реклама Яндекс РСЯ</div>
+    <button class="modal-action-btn" id="finishModalBtn" style="display:none;">✅ Скачать готовый трек</button>
+  </div>
+            </div>
+  <script>
+  let rawBuffer = null;
+  let masteredBuffer = null;
+  let selectedPreset = 'universal';
+  let intensityPct = 65;
+  let bitDepth = 24;
+  let mode = 'mastered';
+  let originalName = 'track';
+  let peaks = [];
+
+  let playCtx = null;
+  let sourceNode = null;
+  let isPlaying = false;
+  let startTime = 0;
+  let pauseOffset = 0;
+  let rafId = null;
+
+  const audioInput = document.getElementById('audioInput');
+  const uploadTitle = document.getElementById('uploadTitle');
+  const uploadSub = document.getElementById('uploadSub');
+  const playBtn = document.getElementById('playBtn');
+  const playIcon = document.getElementById('playIcon');
+  const exportBtn = document.getElementById('exportBtn');
+  const waveCanvas = document.getElementById('waveCanvas');
+  const ctx2d = waveCanvas.getContext('2d');
+  const curTimeEl = document.getElementById('curTime');
+  const totTimeEl = document.getElementById('totTime');
+  const btnOriginal = document.getElementById('btnOriginal');
+  const btnMastered = document.getElementById('btnMastered');
+  const intensitySlider = document.getElementById('intensitySlider');
+  const intValue = document.getElementById('intValue');
+
+  document.getElementById('settingsBtn').onclick = () => document.getElementById('settingsModal').style.display = 'flex';
+  document.getElementById('infoBtn').onclick = () => document.getElementById('infoModal').style.display = 'flex';
+
+  document.querySelectorAll('.bit-opt').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('.bit-opt').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      bitDepth = parseInt(btn.dataset.bit, 10);
+      document.getElementById('bitBadge').textContent = `8 presets • ${bitDepth}-bit`;
+    };
+  });
+
+  document.querySelectorAll('.preset-item').forEach(item => {
+    item.onclick = async () => {
+      document.querySelectorAll('.preset-item').forEach(i => i.classList.remove('active'));
+      item.classList.add('active');
+      selectedPreset = item.dataset.preset;
+      if (rawBuffer) await rebuildMasterPreview();
+    };
+  });
+
+  intensitySlider.oninput = () => {
+    intensityPct = parseInt(intensitySlider.value, 10);
+    intValue.textContent = intensityPct + '%';
+    const pct = ((intensityPct - 15) / 85) * 100;
+    intensitySlider.style.background = `linear-gradient(90deg, #f5b041 ${pct}%, rgba(255,255,255,0.15) ${pct}%)`;
+  };
+  intensitySlider.onchange = async () => {
+    if (rawBuffer) await rebuildMasterPreview();
+  };
+
+  btnOriginal.onclick = () => switchMode('original');
+  btnMastered.onclick = () => switchMode('mastered');
+
+  function switchMode(newMode) {
+    if (mode === newMode) return;
+    mode = newMode;
+    btnOriginal.classList.toggle('active', mode === 'original');
+    btnMastered.classList.toggle('active', mode === 'mastered');
+    if (isPlaying) {
+      const currentPos = getCurrentPlaybackTime();
+      stopPlayback();
+      pauseOffset = currentPos;
+      startPlayback();
+    }
+  }
+
+  audioInput.onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    stopPlayback();
+    pauseOffset = 0;
+    originalName = file.name.replace(/\.[^/.]+$/, "");
+    uploadTitle.textContent = file.name;
+    uploadSub.textContent = "Декодирование аудио...";
+
+    try {
+      const buf = await file.arrayBuffer();
+      if (!playCtx) playCtx = new (window.AudioContext || window.webkitAudioContext)();
+      rawBuffer = await playCtx.decodeAudioData(buf);
+      peaks = extractPeaks(rawBuffer, 80);
+      totTimeEl.textContent = formatTime(rawBuffer.duration);
+      curTimeEl.textContent = "00:00";
+      drawWaveform(0);
+      await rebuildMasterPreview();
+      playBtn.disabled = false;
+      exportBtn.disabled = false;
+    } catch (err) {
+      uploadSub.textContent = "Ошибка чтения файла";
+    }
+  };
+
+  async function rebuildMasterPreview() {
+    uploadSub.textContent = `Обработка: ${selectedPreset.toUpperCase()}...`;
+    const intensityScale = (intensityPct / 65);
+    masteredBuffer = await processStudioChain(rawBuffer, selectedPreset, intensityScale);
+    uploadSub.textContent = `Пресет: ${selectedPreset.toUpperCase()} (${intensityPct}%) • ${bitDepth}-bit WAV`;
+    if (isPlaying && mode === 'mastered') {
+      const pos = getCurrentPlaybackTime();
+      stopPlayback();
+      pauseOffset = pos;
+      startPlayback();
+    }
+  }
+
+  playBtn.onclick = () => {
+    if (!rawBuffer) return;
+    if (isPlaying) {
+      pauseOffset = getCurrentPlaybackTime();
+      stopPlayback();
+    } else {
+      startPlayback();
+    }
+  };
+
+  function startPlayback() {
+    const buf = (mode === 'mastered' && masteredBuffer) ? masteredBuffer : rawBuffer;
+    if (!buf) return;
+    if (playCtx.state === 'suspended') playCtx.resume();
+
+    sourceNode = playCtx.createBufferSource();
+    sourceNode.buffer = buf;
+    sourceNode.connect(playCtx.destination);
+    startTime = playCtx.currentTime - pauseOffset;
+    sourceNode.start(0, pauseOffset);
+    isPlaying = true;
+    playIcon.innerHTML = '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>';
+
+    sourceNode.onended = () => {
+      if (isPlaying && getCurrentPlaybackTime() >= buf.duration - 0.05) {
+        stopPlayback();
+        pauseOffset = 0;
+        drawWaveform(0);
+        curTimeEl.textContent = "00:00";
+      }
+    };
+    updateWaveLoop();
+  }
+
+  function stopPlayback() {
+    if (sourceNode) {
+      try { sourceNode.stop(); } catch (e) {}
+      sourceNode.disconnect();
+      sourceNode = null;
+    }
+    isPlaying = false;
+    cancelAnimationFrame(rafId);
+    playIcon.innerHTML = '<polygon points="6 4 20 12 6 20 6 4"/>';
+  }
+
+  function getCurrentPlaybackTime() {
+    if (!rawBuffer) return 0;
+    if (!isPlaying) return pauseOffset;
+    return Math.min(rawBuffer.duration, playCtx.currentTime - startTime);
+  }
+
+  function updateWaveLoop() {
+    if (!isPlaying) return;
+    const cur = getCurrentPlaybackTime();
+    curTimeEl.textContent = formatTime(cur);
+    drawWaveform(cur / rawBuffer.duration);
+    rafId = requestAnimationFrame(updateWaveLoop);
+  }
+
+  waveCanvas.onclick = (e) => {
+    if (!rawBuffer) return;
+    const rect = waveCanvas.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    pauseOffset = ratio * rawBuffer.duration;
+    curTimeEl.textContent = formatTime(pauseOffset);
+    drawWaveform(ratio);
+    if (isPlaying) {
+      stopPlayback();
+      startPlayback();
+    }
+  };
+
+  function extractPeaks(buffer, count) {
+    const ch = buffer.getChannelData(0);
+    const step = Math.floor(ch.length / count);
+    const res = [];
+    for (let i = 0; i < count; i++) {
+      let max = 0;
+      for (let j = 0; j < step; j++) {
+        const val = Math.abs(ch[i * step + j]);
+        if (val > max) max = val;
+      }
+      res.push(Math.max(0.08, max));
+    }
+    return res;
+  }
+
+  function drawWaveform(progress) {
+    const w = waveCanvas.width;
+    const h = waveCanvas.height;
+    ctx2d.clearRect(0, 0, w, h);
+    const bars = peaks.length || 80;
+    const barW = w / bars;
+    for (let i = 0; i < bars; i++) {
+      const val = peaks.length ? peaks[i] : (0.15 + Math.sin(i * 0.4) * 0.1);
+      const barH = val * (h - 6);
+      const x = i * barW;
+      const y = (h - barH) / 2;
+      ctx2d.fillStyle = (i / bars <= progress) ? '#f5b041' : 'rgba(255, 255, 255, 0.22)';
+      ctx2d.fillRect(x + 1, y, Math.max(1.5, barW - 2), barH);
+    }
+  }
+  drawWaveform(0);
+
+  function formatTime(sec) {
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  const renderModal = document.getElementById('renderModal');
+  const renderTitle = document.getElementById('renderTitle');
+  const progressBar = document.getElementById('progressBar');
+  const finishModalBtn = document.getElementById('finishModalBtn');
+  let downloadUrl = null;
+
+  exportBtn.onclick = () => {
+    if (!masteredBuffer) return;
+    renderModal.style.display = 'flex';
+    finishModalBtn.style.display = 'none';
+    progressBar.style.width = '10%';
+    renderTitle.textContent = `Экспорт ${bitDepth}-bit WAV... 10%`;
+
+    if (window.yaContextCb) {
+      window.yaContextCb.push(() => {
+        Ya.Context.AdvManager.render({
+          blockId: "R-A-XXXXXX-1",
+          renderTo: "yandex_rtb_R-A-XXXXXX-1"
+        });
+      });
+    }
+
+    let p = 15;
+    const timer = setInterval(() => {
+      if (p < 92) {
+        p += Math.floor(Math.random() * 15) + 6;
+        if (p > 92) p = 92;
+        progressBar.style.width = p + '%';
+        renderTitle.textContent = `Экспорт ${bitDepth}-bit WAV... ${p}%`;
+      }
+    }, 280);
+
+    setTimeout(() => {
+      const wavBlob = bufferToWav(masteredBuffer, bitDepth);
+      if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+      downloadUrl = URL.createObjectURL(wavBlob);
+      const sizeMb = (wavBlob.size / (1024 * 1024)).toFixed(1);
+
+      clearInterval(timer);
+      progressBar.style.width = '100%';
+      renderTitle.textContent = `Готово! (${sizeMb} МБ)`;
+      finishModalBtn.textContent = `⬇️ Скачать ${bitDepth}-bit WAV (${sizeMb} МБ)`;
+      finishModalBtn.style.display = 'block';
+    }, 600);
+  };
+
+  finishModalBtn.onclick = () => {
+    const a = document.createElement('a');
+    a.href = downloadUrl;
+    a.download = `${originalName}_${selectedPreset}_${bitDepth}bit.wav`;
+    a.click();
+    renderModal.style.display = 'none';
+  };
+    const STUDIO_PRESETS = {
+    universal: { hp: 28, subFreq: 85, subGain: 2.0, mudFreq: 310, mudGain: -1.4, presFreq: 2800, presGain: 1.2, airFreq: 11500, airGain: 2.2, lowCompRatio: 3.2, glueRatio: 2.6, nyMix: 0.16, drive: 1.16, gain: 1.18, width: 1.10 },
+    fire:      { hp: 30, subFreq: 68, subGain: 4.4, mudFreq: 290, mudGain: -2.2, presFreq: 2500, presGain: 1.5, airFreq: 11000, airGain: 2.6, lowCompRatio: 4.5, glueRatio: 3.2, nyMix: 0.24, drive: 1.28, gain: 1.24, width: 1.06 },
+    clarity:   { hp: 55, subFreq: 95, subGain: 0.8, mudFreq: 340, mudGain: -2.5, presFreq: 3400, presGain: 3.4, airFreq: 12000, airGain: 3.8, lowCompRatio: 2.8, glueRatio: 2.4, nyMix: 0.12, drive: 1.10, gain: 1.16, width: 1.14 },
+    tape:      { hp: 32, subFreq: 100,subGain: 2.8, mudFreq: 260, mudGain: -0.8, presFreq: 1800, presGain: 1.0, airFreq: 9000,  airGain: -1.0,lowCompRatio: 3.0, glueRatio: 2.8, nyMix: 0.20, drive: 1.45, gain: 1.18, width: 1.02 },
+    punch:     { hp: 30, subFreq: 82, subGain: 3.8, mudFreq: 300, mudGain: -2.0, presFreq: 2600, presGain: 2.2, airFreq: 11000, airGain: 3.0, lowCompRatio: 5.0, glueRatio: 3.6, nyMix: 0.30, drive: 1.34, gain: 1.26, width: 1.08 },
+    spatial:   { hp: 28, subFreq: 90, subGain: 1.8, mudFreq: 320, mudGain: -1.5, presFreq: 3000, presGain: 1.0, airFreq: 12500, airGain: 3.4, lowCompRatio: 2.8, glueRatio: 2.3, nyMix: 0.14, drive: 1.12, gain: 1.16, width: 1.40 },
+    natural:   { hp: 25, subFreq: 85, subGain: 1.0, mudFreq: 300, mudGain: -1.0, presFreq: 2800, presGain: 0.8, airFreq: 12000, airGain: 1.6, lowCompRatio: 2.0, glueRatio: 1.8, nyMix: 0.08, drive: 1.05, gain: 1.10, width: 1.05 },
+    cinematic: { hp: 24, subFreq: 60, subGain: 4.2, mudFreq: 280, mudGain: -1.8, presFreq: 2200, presGain: 1.2, airFreq: 11500, airGain: 2.8, lowCompRatio: 3.8, glueRatio: 3.0, nyMix: 0.22, drive: 1.22, gain: 1.20, width: 1.32 }
+  };
+
+  async function processStudioChain(buffer, presetName, intensity) {
+    const cfg = STUDIO_PRESETS[presetName] || STUDIO_PRESETS.universal;
+    const offline = new OfflineAudioContext(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
+    const source = offline.createBufferSource();
+    source.buffer = buffer;
+
+    const hp = offline.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = cfg.hp;
+
+    const subShelf = offline.createBiquadFilter();
+    subShelf.type = 'lowshelf';
+    subShelf.frequency.value = cfg.subFreq;
+    subShelf.gain.value = cfg.subGain * intensity;
+
+    const mudCut = offline.createBiquadFilter();
+    mudCut.type = 'peaking';
+    mudCut.frequency.value = cfg.mudFreq;
+    mudCut.Q.value = 1.4;
+    mudCut.gain.value = cfg.mudGain * intensity;
+
+    const presPeak = offline.createBiquadFilter();
+    presPeak.type = 'peaking';
+    presPeak.frequency.value = cfg.presFreq;
+    presPeak.Q.value = 1.1;
+    presPeak.gain.value = cfg.presGain * intensity;
+
+    const airShelf = offline.createBiquadFilter();
+    airShelf.type = 'highshelf';
+    airShelf.frequency.value = cfg.airFreq;
+    airShelf.gain.value = cfg.airGain * intensity;
+
+    source.connect(hp);
+    hp.connect(subShelf);
+    subShelf.connect(mudCut);
+    mudCut.connect(presPeak);
+    presPeak.connect(airShelf);
+
+    const lowSplit = offline.createBiquadFilter();
+    lowSplit.type = 'lowpass';
+    lowSplit.frequency.value = 160;
+
+    const highSplit = offline.createBiquadFilter();
+    highSplit.type = 'highpass';
+    highSplit.frequency.value = 160;
+
+    const lowComp = offline.createDynamicsCompressor();
+    lowComp.threshold.value = -19;
+    lowComp.knee.value = 10;
+    lowComp.ratio.value = Math.min(8, cfg.lowCompRatio * intensity);
+    lowComp.attack.value = 0.025;
+    lowComp.release.value = 0.16;
+
+    const highComp = offline.createDynamicsCompressor();
+    highComp.threshold.value = -17;
+    highComp.knee.value = 12;
+    highComp.ratio.value = Math.min(6, (cfg.lowCompRatio * 0.75) * intensity);
+    highComp.attack.value = 0.012;
+    highComp.release.value = 0.14;
+
+    const mbSum = offline.createGain();
+    airShelf.connect(lowSplit);
+    airShelf.connect(highSplit);
+    lowSplit.connect(lowComp);
+    highSplit.connect(highComp);
+    lowComp.connect(mbSum);
+    highComp.connect(mbSum);
+
+    const glueComp = offline.createDynamicsCompressor();
+    glueComp.threshold.value = -15;
+    glueComp.knee.value = 14;
+    glueComp.ratio.value = cfg.glueRatio;
+    glueComp.attack.value = 0.015;
+    glueComp.release.value = 0.20;
+
+    const nyComp = offline.createDynamicsCompressor();
+    nyComp.threshold.value = -28;
+    nyComp.knee.value = 6;
+    nyComp.ratio.value = 8;
+    nyComp.attack.value = 0.005;
+    nyComp.release.value = 0.12;
+
+    const nyGain = offline.createGain();
+    nyGain.gain.value = cfg.nyMix * intensity;
+
+    const busSum = offline.createGain();
+    mbSum.connect(glueComp);
+    mbSum.connect(nyComp);
+    nyComp.connect(nyGain);
+    glueComp.connect(busSum);
+    nyGain.connect(busSum);
+
+    const saturator = offline.createWaveShaper();
+    const effDrive = 1 + (cfg.drive - 1) * intensity;
+    saturator.curve = makeAnalogCurve(effDrive);
+    saturator.oversample = '4x';
+
+    const makeupGain = offline.createGain();
+    makeupGain.gain.value = 1 + (cfg.gain - 1) * intensity;
+
+    const softLimiter = offline.createDynamicsCompressor();
+    softLimiter.threshold.value = -3.0;
+    softLimiter.knee.value = 4;
+    softLimiter.ratio.value = 8;
+    softLimiter.attack.value = 0.004;
+    softLimiter.release.value = 0.09;
+
+    const brickwall = offline.createDynamicsCompressor();
+    brickwall.threshold.value = -0.8;
+    brickwall.knee.value = 0;
+    brickwall.ratio.value = 20;
+    brickwall.attack.value = 0.001;
+    brickwall.release.value = 0.06;
+
+    busSum.connect(saturator);
+    saturator.connect(makeupGain);
+    makeupGain.connect(softLimiter);
+    softLimiter.connect(brickwall);
+    brickwall.connect(offline.destination);
+
+    source.start(0);
+    const rendered = await offline.startRendering();
+
+    if (cfg.width !== 1.0 && rendered.numberOfChannels === 2) {
+      const effWidth = 1 + (cfg.width - 1) * intensity;
+      applyMidSideWidth(rendered, effWidth);
+    }
+    return rendered;
+  }
+
+  function makeAnalogCurve(drive) {
+    const n = 44100;
+    const curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = (i * 2) / n - 1;
+      const shaped = Math.tanh(x * drive + 0.05 * x * x) / Math.tanh(drive);
+      curve[i] = Math.max(-1, Math.min(1, shaped));
+    }
+    return curve;
+  }
+
+  function applyMidSideWidth(buffer, width) {
+    const L = buffer.getChannelData(0);
+    const R = buffer.getChannelData(1);
+    const ceiling = 0.966;
+    for (let i = 0; i < L.length; i++) {
+      const mid = (L[i] + R[i]) * 0.5;
+      const side = (L[i] - R[i]) * 0.5 * width;
+      L[i] = Math.max(-ceiling, Math.min(ceiling, mid + side));
+      R[i] = Math.max(-ceiling, Math.min(ceiling, mid - side));
+    }
+  }
+
+  function bufferToWav(buffer, bits) {
+    const numOfChan = buffer.numberOfChannels;
+    const bytesPerSample = bits / 8;
+    const dataLength = buffer.length * numOfChan * bytesPerSample;
+    const totalLength = dataLength + 44;
+    const out = new ArrayBuffer(totalLength);
+    const view = new DataView(out);
+    const channels = [];
+    let pos = 0;
+
+    function setUint16(data) { view.setUint16(pos, data, true); pos += 2; }
+    function setUint32(data) { view.setUint32(pos, data, true); pos += 4; }
+
+    setUint32(0x46464952);
+    setUint32(totalLength - 8);
+    setUint32(0x45564157);
+    setUint32(0x20746d66);
+    setUint32(16);
+    setUint16(1);
+    setUint16(numOfChan);
+    setUint32(buffer.sampleRate);
+    setUint32(buffer.sampleRate * numOfChan * bytesPerSample);
+    setUint16(numOfChan * bytesPerSample);
+    setUint16(bits);
+    setUint32(0x61746164);
+    setUint32(dataLength);
+
+    for (let i = 0; i < numOfChan; i++) channels.push(buffer.getChannelData(i));
+
+    const ceiling = 0.966;
+    for (let offset = 0; offset < buffer.length; offset++) {
+      for (let ch = 0; ch < numOfChan; ch++) {
+        const sample = Math.max(-ceiling, Math.min(ceiling, channels[ch][offset]));
+        if (bits === 24) {
+          let intVal = sample < 0 ? Math.round(sample * 8388608) : Math.round(sample * 8388607);
+          view.setUint8(pos, intVal & 0xFF);
+          view.setUint8(pos + 1, (intVal >> 8) & 0xFF);
+          view.setUint8(pos + 2, (intVal >> 16) & 0xFF);
+          pos += 3;
+        } else {
+          let intVal = sample < 0 ? Math.round(sample * 32768) : Math.round(sample * 32767);
+          view.setInt16(pos, intVal, true);
+          pos += 2;
+        }
+      }
+    }
+    return new Blob([out], { type: 'audio/wav' });
+  }
+</script>
+</body>
+</html>
+  
