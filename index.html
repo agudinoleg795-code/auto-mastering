@@ -790,7 +790,25 @@ intensitySlider.oninput = () => {
     airShelf.connect(tapeRollOff);
     tapeRollOff.connect(saturator);
     saturator.connect(makeupGain);
-    makeupGain.connect(brickwall);
+    
+// Subtle Studio Air & Width (Mastering-grade: mono bass, 3.5% airy side)
+const studioAirDry = ctx.createGain();
+const studioAirWet = ctx.createGain();
+const studioAirHpf = ctx.createBiquadFilter();
+const studioAirDelay = ctx.createDelay(0.05);
+
+studioAirHpf.type = 'highpass';
+studioAirHpf.frequency.value = 320;
+studioAirDelay.delayTime.value = 0.014;
+studioAirDry.gain.value = 0.985;
+studioAirWet.gain.value = 0.035;
+
+makeupGain.connect(studioAirDry);
+makeupGain.connect(studioAirHpf);
+studioAirHpf.connect(studioAirDelay);
+studioAirDelay.connect(studioAirWet);
+studioAirDry.connect(brickwall);
+studioAirWet.connect(brickwall);
     brickwall.connect(offline.destination);
 
     source.start(0);
