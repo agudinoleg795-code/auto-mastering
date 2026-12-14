@@ -414,14 +414,52 @@
     }
   }
 
-  audioInput.onchange = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
+    // Сохранение и восстановление трека в IndexedDB (защита от сброса на телефоне)
+  function saveTrackToDB(file, preset, intensity) {
+    const req = indexedDB.open('AutoMasteringDB', 1);
+    req.onupgradeneeded = (e) => e.target.result.createObjectStore('state');
+    req.onsuccess = (e) => {
+      const tx = e.target.result.transaction('state', 'readwrite');
+      tx.objectStore('state').put({ file, preset, intensity }, 'lastSession');
+    };
+  }
+
+  function restoreTrackFromDB() {
+    const req = indexedDB.open('AutoMasteringDB', 1);
+    req.onupgradeneeded = (e) => e.target.result.createObjectStore('state');
+    req.onsuccess = (e) => {
+      const tx = e.target.result.transaction('state', 'readonly');
+      const getReq = tx.objectStore('state').get('lastSession');
+      getReq.onsuccess = async () => {
+        const data = getReq.result;
+        if (data && data.file) {
+          if (data.preset) {
+            selectedPreset = data.preset;
+            document.querySelectorAll('.preset-item').forEach(i => {
+              i.classList.toggle('active', i.dataset.preset === selectedPreset);
+            });
+          }
+          if (data.intensity) {
+            intensityPct = data.intensity;
+            intensitySlider.value = intensityPct;
+            intValue.textContent = intensityPct + '%';
+          }
+          await loadAudioFile(data.file, false);
+        }
+      };
+    };
+  }
+
+  async function loadAudioFile(file, shouldSave = true) {
     stopPlayback();
     pauseOffset = 0;
     originalName = file.name.replace(/\.[^/.]+$/, "");
     uploadTitle.textContent = file.name;
     uploadSub.textContent = "Декодирование аудио...";
+    playBtn.disabled = true;
+    exportBtn.disabled = true;
+
+    if (shouldSave) saveTrackToDB(file, selectedPreset, intensityPct);
 
     try {
       const buf = await file.arrayBuffer();
@@ -431,26 +469,45 @@
       totTimeEl.textContent = formatTime(rawBuffer.duration);
       curTimeEl.textContent = "00:00";
       drawWaveform(0);
-      await rebuildMasterPreview();
       playBtn.disabled = false;
+      await rebuildMasterPreview();
       exportBtn.disabled = false;
     } catch (err) {
       uploadSub.textContent = "Ошибка чтения файла";
     }
+  }
+
+  audioInput.onchange = async (e) => {
+    const file = e.target.files[0];
+    if (file) await loadAudioFile(file, true);
   };
 
-  async function rebuildMasterPreview() {
-    uploadSub.textContent = `Обработка: ${selectedPreset.toUpperCase()}...`;
-    const intensityScale = (intensityPct / 65);
-    masteredBuffer = await processStudioChain(rawBuffer, selectedPreset, intensityScale);
-    uploadSub.textContent = `Пресет: ${selectedPreset.toUpperCase()} (${intensityPct}%) • ${bitDepth}-bit WAV`;
+  // При возврате на вкладку — пробуждаем аудио и восстанавливаем трек, если вкладка перезагрузилась
+  window.addEventListener('load', restoreTrackFromDB);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && isPlaying) {
+      pauseOffset = getCurrentPlaybackTime();
+      stopPlayback();
+    } else if (!document.hidden && playCtx && playCtx.state === 'suspended') {
+      playCtx.resume();
+    }
+  });
+    
+
+    async function rebuildMasterPreview() {
+    uploadSub.textContent = `⏳ Рендер ${selectedPreset.toUpperCase()}...`;
+    await new Promise(r => setTimeout(r, 30));
+    const intensityScale = (intensityPct / 50);
+    masteredBuffer = await processStudioChain(rawBuffer, selectedPreset, intensityScale, 'none');
+    uploadSub.textContent = `✅ ${selectedPreset.toUpperCase()} (${intensityPct}%) • ${bitDepth}-bit WAV`;
     if (isPlaying && mode === 'mastered') {
       const pos = getCurrentPlaybackTime();
       stopPlayback();
       pauseOffset = pos;
       startPlayback();
     }
-  }
+    }
+        
 
   playBtn.onclick = () => {
     if (!rawBuffer) return;
@@ -618,17 +675,17 @@
     
 
     
-
   const STUDIO_PRESETS = {
-    universal: { hp: 28, subFreq: 85, subGain: 2.0, mudFreq: 310, mudGain: -1.4, presFreq: 2800, presGain: 1.2, airFreq: 11500, airGain: 2.2, lowCompRatio: 3.2, glueRatio: 2.6, nyMix: 0.16, drive: 1.16, gain: 1.18, width: 1.10 },
-    fire:      { hp: 30, subFreq: 68, subGain: 4.4, mudFreq: 290, mudGain: -2.2, presFreq: 2500, presGain: 1.5, airFreq: 11000, airGain: 2.6, lowCompRatio: 4.5, glueRatio: 3.2, nyMix: 0.24, drive: 1.28, gain: 1.24, width: 1.06 },
-    clarity:   { hp: 55, subFreq: 95, subGain: 0.8, mudFreq: 340, mudGain: -2.5, presFreq: 3400, presGain: 3.4, airFreq: 12000, airGain: 3.8, lowCompRatio: 2.8, glueRatio: 2.4, nyMix: 0.12, drive: 1.10, gain: 1.16, width: 1.14 },
-    tape:      { hp: 32, subFreq: 100,subGain: 2.8, mudFreq: 260, mudGain: -0.8, presFreq: 1800, presGain: 1.0, airFreq: 9000,  airGain: -1.0,lowCompRatio: 3.0, glueRatio: 2.8, nyMix: 0.20, drive: 1.45, gain: 1.18, width: 1.02 },
-    punch:     { hp: 30, subFreq: 82, subGain: 3.8, mudFreq: 300, mudGain: -2.0, presFreq: 2600, presGain: 2.2, airFreq: 11000, airGain: 3.0, lowCompRatio: 5.0, glueRatio: 3.6, nyMix: 0.30, drive: 1.34, gain: 1.26, width: 1.08 },
-    spatial:   { hp: 28, subFreq: 90, subGain: 1.8, mudFreq: 320, mudGain: -1.5, presFreq: 3000, presGain: 1.0, airFreq: 12500, airGain: 3.4, lowCompRatio: 2.8, glueRatio: 2.3, nyMix: 0.14, drive: 1.12, gain: 1.16, width: 1.40 },
-    natural:   { hp: 25, subFreq: 85, subGain: 1.0, mudFreq: 300, mudGain: -1.0, presFreq: 2800, presGain: 0.8, airFreq: 12000, airGain: 1.6, lowCompRatio: 2.0, glueRatio: 1.8, nyMix: 0.08, drive: 1.05, gain: 1.10, width: 1.05 },
-    cinematic: { hp: 24, subFreq: 60, subGain: 4.2, mudFreq: 280, mudGain: -1.8, presFreq: 2200, presGain: 1.2, airFreq: 11500, airGain: 2.8, lowCompRatio: 3.8, glueRatio: 3.0, nyMix: 0.22, drive: 1.22, gain: 1.20, width: 1.32 }
+    universal: { hp: 30, subFreq: 85,  subGain: 4.5,  mudFreq: 320, mudGain: -2.5, presFreq: 2800, presGain: 2.5,  airFreq: 11000, airGain: 4.0,  lowCompRatio: 4.0, glueRatio: 3.2, nyMix: 0.25, drive: 1.25, gain: 1.25, width: 1.15 },
+    fire:      { hp: 28, subFreq: 65,  subGain: 8.5,  mudFreq: 280, mudGain: -4.0, presFreq: 2500, presGain: 2.0,  airFreq: 10500, airGain: 4.5,  lowCompRatio: 6.0, glueRatio: 4.0, nyMix: 0.45, drive: 1.55, gain: 1.38, width: 1.10 },
+    clarity:   { hp: 105,subFreq: 110, subGain: -2.5, mudFreq: 350, mudGain: -4.5, presFreq: 3200, presGain: 6.5,  airFreq: 10500, airGain: 7.5,  lowCompRatio: 3.0, glueRatio: 2.8, nyMix: 0.20, drive: 1.15, gain: 1.22, width: 1.25 },
+    tape:      { hp: 40, subFreq: 130, subGain: 6.0,  mudFreq: 220, mudGain: 2.5,  presFreq: 1600, presGain: -1.5, airFreq: 6500,  airGain: -6.5, lowCompRatio: 3.5, glueRatio: 3.5, nyMix: 0.35, drive: 2.10, gain: 1.25, width: 0.92 },
+    punch:     { hp: 35, subFreq: 95,  subGain: 6.5,  mudFreq: 300, mudGain: -3.5, presFreq: 2400, presGain: 4.8,  airFreq: 10000, airGain: 5.0,  lowCompRatio: 7.5, glueRatio: 5.5, nyMix: 0.65, drive: 1.65, gain: 1.42, width: 1.12 },
+    spatial:   { hp: 32, subFreq: 85,  subGain: 3.0,  mudFreq: 320, mudGain: -2.5, presFreq: 3000, presGain: 2.0,  airFreq: 11500, airGain: 5.5,  lowCompRatio: 3.2, glueRatio: 2.6, nyMix: 0.22, drive: 1.20, gain: 1.22, width: 1.85 },
+    natural:   { hp: 25, subFreq: 80,  subGain: 1.2,  mudFreq: 300, mudGain: -1.0, presFreq: 2800, presGain: 1.0,  airFreq: 12000, airGain: 1.5,  lowCompRatio: 1.8, glueRatio: 1.5, nyMix: 0.05, drive: 1.04, gain: 1.08, width: 1.02 },
+    cinematic: { hp: 24, subFreq: 55,  subGain: 8.0,  mudFreq: 450, mudGain: -4.5, presFreq: 2200, presGain: 1.5,  airFreq: 11000, airGain: 5.5,  lowCompRatio: 4.5, glueRatio: 3.5, nyMix: 0.35, drive: 1.40, gain: 1.32, width: 1.65 }
   };
+    
 
   async function processStudioChain(buffer, presetName, intensity, oversampleMode = '2x') {
     const cfg = STUDIO_PRESETS[presetName] || STUDIO_PRESETS.universal;
