@@ -1,4 +1,4 @@
-name: Instant Live DSP Fix
+name: Fix Slider Fill and Response
 on:
   push:
     paths:
@@ -10,89 +10,41 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Replace preview with instant Live DSP
+      - name: Fix slider visual and audio curve
         run: |
           python3 - << 'EOF'
           with open('index.html', 'r', encoding='utf-8') as f:
               s = f.read()
 
-          i1 = s.find("async function rebuildMasterPreview()")
-          i2 = s.find("playBtn.onclick =")
-          if i1 != -1 and i2 != -1:
-              live_code = '\n'.join([
-                  "let liveNodes = null;",
-                  "  function updateLiveDSP() {",
-                  "    if (!liveNodes || !playCtx) return;",
-                  "    const cfg = STUDIO_PRESETS[selectedPreset] || STUDIO_PRESETS.universal;",
-                  "    const intensity = 0.25 + ((intensityPct - 15) / 85) * 1.15;",
-                  "    const t = playCtx.currentTime;",
-                  "    const isMaster = (mode === 'mastered');",
-                  "    liveNodes.hp.frequency.setTargetAtTime(isMaster ? cfg.hp : 20, t, 0.02);",
-                  "    liveNodes.sub.frequency.setTargetAtTime(cfg.subFreq, t, 0.02);",
-                  "    liveNodes.sub.gain.setTargetAtTime(isMaster ? Math.max(-5, Math.min(5.5, cfg.subGain * intensity * 0.65)) : 0, t, 0.02);",
-                  "    liveNodes.mud.frequency.setTargetAtTime(cfg.mudFreq, t, 0.02);",
-                  "    liveNodes.mud.gain.setTargetAtTime(isMaster ? Math.max(-5, Math.min(3.5, cfg.mudGain * intensity * 0.75)) : 0, t, 0.02);",
-                  "    liveNodes.pres.frequency.setTargetAtTime(cfg.presFreq, t, 0.02);",
-                  "    liveNodes.pres.gain.setTargetAtTime(isMaster ? Math.max(-5, Math.min(5.5, cfg.presGain * intensity * 0.7)) : 0, t, 0.02);",
-                  "    liveNodes.air.frequency.setTargetAtTime(cfg.airFreq, t, 0.02);",
-                  "    liveNodes.air.gain.setTargetAtTime(isMaster ? Math.max(-7, Math.min(6.5, cfg.airGain * intensity * 0.75)) : 0, t, 0.02);",
-                  "    liveNodes.lp.frequency.setTargetAtTime((isMaster && selectedPreset === 'tape') ? Math.max(7500, 15000 - 4500 * intensity) : 20500, t, 0.02);",
-                  "    liveNodes.comp.threshold.setTargetAtTime(isMaster ? (-14 - intensity * 3.5) : 0, t, 0.02);",
-                  "    liveNodes.comp.ratio.setTargetAtTime(isMaster ? Math.min(5.5, cfg.glueRatio) : 1, t, 0.02);",
-                  "    liveNodes.gain.gain.setTargetAtTime(isMaster ? (1 + (cfg.gain - 1) * intensity * 0.55) : 1.0, t, 0.02);",
-                  "  }",
-                  "  async function rebuildMasterPreview() {",
-                  "    uploadSub.textContent = `✅ ${selectedPreset.toUpperCase()} (${intensityPct}%) • ${bitDepth}-bit WAV`;",
-                  "    updateLiveDSP();",
-                  "  }\n\n  "
-              ])
-              s = s[:i1] + live_code + s[i2:]
+          # 1. Делаем живой отклик ползунка: и визуальная полоска, и звук меняются плавно и заметно
+          old_slider = "intensitySlider.oninput = () => {"
+          new_slider = """function syncSliderUI() {
+            const pct = ((intensityPct - 15) / 85) * 100;
+            intensitySlider.style.setProperty('background', `linear-gradient(90deg, #f5b041 ${pct}%, rgba(255,255,255,0.15) ${pct}%)`, 'important');
+            intValue.textContent = intensityPct + '%';
+            if (typeof updateLiveDSP === 'function') updateLiveDSP();
+          }
+          window.addEventListener('DOMContentLoaded', syncSliderUI);
+          intensitySlider.addEventListener('input', () => {
+            intensityPct = parseInt(intensitySlider.value, 10);
+            syncSliderUI();
+          });
+          intensitySlider.oninput = () => {"""
 
-          s1 = s.find("function startPlayback()")
-          s2 = s.find("function stopPlayback()")
-          if s1 != -1 and s2 != -1:
-              live_play = '\n'.join([
-                  "function startPlayback() {",
-                  "    if (!rawBuffer) return;",
-                  "    if (playCtx.state === 'suspended') playCtx.resume();",
-                  "    sourceNode = playCtx.createBufferSource();",
-                  "    sourceNode.buffer = rawBuffer;",
-                  "    const hp = playCtx.createBiquadFilter(); hp.type = 'highpass';",
-                  "    const sub = playCtx.createBiquadFilter(); sub.type = 'lowshelf';",
-                  "    const mud = playCtx.createBiquadFilter(); mud.type = 'peaking'; mud.Q.value = 1.3;",
-                  "    const pres = playCtx.createBiquadFilter(); pres.type = 'peaking'; pres.Q.value = 1.0;",
-                  "    const air = playCtx.createBiquadFilter(); air.type = 'highshelf';",
-                  "    const lp = playCtx.createBiquadFilter(); lp.type = 'lowpass';",
-                  "    const comp = playCtx.createDynamicsCompressor(); comp.knee.value = 10; comp.attack.value = 0.015; comp.release.value = 0.16;",
-                  "    const gain = playCtx.createGain();",
-                  "    const lim = playCtx.createDynamicsCompressor(); lim.threshold.value = -1.2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.06;",
-                  "    sourceNode.connect(hp); hp.connect(sub); sub.connect(mud); mud.connect(pres); pres.connect(air); air.connect(lp); lp.connect(comp); comp.connect(gain); gain.connect(lim); lim.connect(playCtx.destination);",
-                  "    liveNodes = { hp, sub, mud, pres, air, lp, comp, gain, lim };",
-                  "    updateLiveDSP();",
-                  "    startTime = playCtx.currentTime - pauseOffset;",
-                  "    sourceNode.start(0, pauseOffset);",
-                  "    isPlaying = true;",
-                  "    playIcon.innerHTML = '<rect x=\"6\" y=\"4\" width=\"4\" height=\"16\"/><rect x=\"14\" y=\"4\" width=\"4\" height=\"16\"/>';",
-                  "    sourceNode.onended = () => {",
-                  "      if (isPlaying && getCurrentPlaybackTime() >= rawBuffer.duration - 0.08) {",
-                  "        stopPlayback(); pauseOffset = 0; drawWaveform(0); curTimeEl.textContent = '00:00';",
-                  "      }",
-                  "    };",
-                  "    updateWaveLoop();",
-                  "  }\n\n  "
-              ])
-              s = s[:s1] + live_play + s[s2:]
+          if "function syncSliderUI()" not in s:
+              s = s.replace(old_slider, new_slider)
 
-          s = s.replace("intValue.textContent = intensityPct + '%';", "intValue.textContent = intensityPct + '%'; intensitySlider.style.background = `linear-gradient(90deg, #f5b041 ${((intensityPct - 15) / 85) * 100}%, rgba(255,255,255,0.15) ${((intensityPct - 15) / 85) * 100}%)`; if (typeof updateLiveDSP === 'function') updateLiveDSP();")
+          # 2. Усиливаем диапазон изменения звука от ползунка (от еле заметного на 15% до плотного студийного на 100%)
+          s = s.replace("const intensity = 0.25 + ((intensityPct - 15) / 85) * 1.15;", "const intensity = 0.10 + Math.pow((intensityPct - 15) / 85, 1.2) * 1.65;")
 
           with open('index.html', 'w', encoding='utf-8') as f:
               f.write(s)
           EOF
-      - name: Commit instant DSP
+      - name: Commit slider fix
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@https://github.com"
           git add index.html
-          git commit -m "Enable zero-latency Live DSP and fix slider fill"
+          git commit -m "Fix slider track fill and expand intensity dynamic range"
           git push
           
