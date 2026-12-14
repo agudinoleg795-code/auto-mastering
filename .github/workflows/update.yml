@@ -8,21 +8,30 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Inject Ad
+      - name: Fix Ad Placement
         run: |
           python3 -c '
+          import re
           with open("index.html", "r", encoding="utf-8") as f:
               html = f.read()
+
+          html = re.sub(r"\n?setTimeout\(\(\) => \{ if \(window\.yaContextCb\).*?20663125-1.*?\}, 1500\);\n?", "", html, flags=re.DOTALL)
+
           ad = "\nsetTimeout(() => { if (window.yaContextCb) { window.yaContextCb.push(() => { Ya.Context.AdvManager.render({ \"blockId\": \"R-A-20663125-1\", \"type\": \"fullscreen\", \"platform\": \"touch\" }); }); } }, 1500);\n"
-          if "R-A-20663125-1" not in html:
-              if ".click();" in html:
-                  i = html.rfind(".click();")
-                  e = html.find("\n", i)
-                  html = html[:e+1] + ad + html[e+1:]
-              elif "a.download" in html:
-                  i = html.rfind("a.download")
-                  e = html.find("\n", i)
-                  html = html[:e+1] + ad + html[e+1:]
+
+          if "revokeObjectURL" in html:
+              i = html.rfind("revokeObjectURL")
+              e = html.find("\n", i)
+              html = html[:e+1] + ad + html[e+1:]
+          elif ".download" in html:
+              i = html.rfind(".download")
+              e = html.find("\n", i)
+              html = html[:e+1] + ad + html[e+1:]
+          elif ".click();" in html:
+              i = html.rfind(".click();")
+              e = html.find("\n", i)
+              html = html[:e+1] + ad + html[e+1:]
+
           with open("index.html", "w", encoding="utf-8") as f:
               f.write(html)
           '
@@ -31,6 +40,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@https://github.com"
           git add index.html
-          git diff --staged --quiet || git commit -m "Add ad"
+          git diff --staged --quiet || git commit -m "Fix ad placement"
           git push
           
