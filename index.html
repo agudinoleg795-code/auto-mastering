@@ -417,7 +417,7 @@
     req.onupgradeneeded = (e) => e.target.result.createObjectStore('state');
     req.onsuccess = (e) => {
       const tx = e.target.result.transaction('state', 'readwrite');
-      tx.objectStore('state').put({ file, preset, intensity }, 'lastSession');
+      tx.objectStore('state').put({ file, preset, intensity, savedAt: Date.now() }, 'lastSession');
     };
   }
 
@@ -429,6 +429,7 @@
       const getReq = tx.objectStore('state').get('lastSession');
       getReq.onsuccess = async () => {
         const data = getReq.result;
+        if (data && data.file && (!data.savedAt || Date.now() - data.savedAt > 120000)) { indexedDB.open('AutoMasteringDB', 1).onsuccess = ev => ev.target.result.transaction('state', 'readwrite').objectStore('state').delete('lastSession'); return; }
         if (data && data.file) {
           if (data.preset) {
             selectedPreset = data.preset;
@@ -460,7 +461,7 @@
 
     try {
       const buf = await file.arrayBuffer();
-      if (!playCtx) playCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (!playCtx) playCtx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' });
       rawBuffer = await playCtx.decodeAudioData(buf);
       peaks = extractPeaks(rawBuffer, 80);
       totTimeEl.textContent = formatTime(rawBuffer.duration);
@@ -491,7 +492,7 @@
                 async function rebuildMasterPreview() {
     uploadSub.textContent = `⏳ Рендер ${selectedPreset.toUpperCase()}...`;
     await new Promise(r => setTimeout(r, 30));
-    const intensityScale = (intensityPct / 50);
+    const intensityScale = 0.15 + Math.pow((intensityPct - 15) / 85, 1.35) * 2.35;
     masteredBuffer = await processStudioChain(rawBuffer, selectedPreset, intensityScale, 'none');
     uploadSub.textContent = `✅ ${selectedPreset.toUpperCase()} (${intensityPct}%) • ${bitDepth}-bit WAV`;
     if (isPlaying && mode === 'mastered') {
@@ -504,7 +505,7 @@
 
   playBtn.onclick = async () => {
     if (!rawBuffer) return;
-    if (!playCtx) playCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (!playCtx) playCtx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' });
     if (playCtx.state === 'suspended') await playCtx.resume();
 
     if (isPlaying) {
@@ -648,7 +649,7 @@
     }, 280);
 
     setTimeout(async () => {
-      const intensityScale = (intensityPct / 50);
+      const intensityScale = 0.15 + Math.pow((intensityPct - 15) / 85, 1.35) * 2.35;
       const finalBuf = await processStudioChain(rawBuffer, selectedPreset, intensityScale, '4x');
       const wavBlob = bufferToWav(finalBuf, bitDepth);
       if (downloadUrl) URL.revokeObjectURL(downloadUrl);
@@ -663,12 +664,14 @@
     }, 300);
   };
 
+  const YANDEX_BLOCK_ID = 'R-A-XXXXXX-1';
   finishModalBtn.onclick = () => {
-    const a = document.createElement('a');
-    a.href = downloadUrl;
-    a.download = `${originalName}_${selectedPreset}_${bitDepth}bit.wav`;
-    a.click();
-    renderModal.style.display = 'none';
+    let done = false;
+    const go = () => { if (done) return; done = true; const a = document.createElement('a'); a.href = downloadUrl; a.download = `${originalName}_${selectedPreset}_${bitDepth}bit.wav`; a.click(); renderModal.style.display = 'none'; };
+    if (window.yaContextCb && YANDEX_BLOCK_ID !== 'R-A-XXXXXX-1') {
+      const t = setTimeout(go, 4500);
+      window.yaContextCb.push(() => { Ya.Context.AdvManager.render({ blockId: YANDEX_BLOCK_ID, type: 'fullscreen', platform: 'touch', onClose: () => { clearTimeout(t); go(); }, onError: () => { clearTimeout(t); go(); } }); });
+    } else { go(); }
   };
                 const STUDIO_PRESETS = {
     universal: { hp: 30, subFreq: 85,  subGain: 4.5,  mudFreq: 320, mudGain: -2.5, presFreq: 2800, presGain: 2.5,  airFreq: 11000, airGain: 4.0,  lowCompRatio: 4.0, glueRatio: 3.2, nyMix: 0.25, drive: 1.25, gain: 1.25, width: 1.15 },
@@ -692,14 +695,14 @@
     hp.frequency.value = cfg.hp;
 
     const glueComp = offline.createDynamicsCompressor();
-    glueComp.threshold.value = -16;
+    glueComp.threshold.value = Math.max(-32, -14 - intensity * 7);
     glueComp.knee.value = 12;
     glueComp.ratio.value = Math.min(6, cfg.glueRatio * (0.6 + 0.4 * intensity));
     glueComp.attack.value = 0.018;
     glueComp.release.value = 0.18;
 
     const nyComp = offline.createDynamicsCompressor();
-    nyComp.threshold.value = -26;
+    nyComp.threshold.value = Math.max(-38, -22 - intensity * 7);
     nyComp.knee.value = 6;
     nyComp.ratio.value = 8;
     nyComp.attack.value = 0.006;
@@ -719,7 +722,7 @@
     const subShelf = offline.createBiquadFilter();
     subShelf.type = 'lowshelf';
     subShelf.frequency.value = cfg.subFreq;
-    subShelf.gain.value = cfg.subGain * intensity;
+    subShelf.gain.value = Math.max(-12, Math.min(15, cfg.subGain * intensity * 1.25));
 
     const mudCut = offline.createBiquadFilter();
     mudCut.type = 'peaking';
@@ -731,19 +734,19 @@
     presPeak.type = 'peaking';
     presPeak.frequency.value = cfg.presFreq;
     presPeak.Q.value = 1.0;
-    presPeak.gain.value = cfg.presGain * intensity;
+    presPeak.gain.value = Math.max(-10, Math.min(13, cfg.presGain * intensity * 1.25));
 
     const airShelf = offline.createBiquadFilter();
     airShelf.type = 'highshelf';
     airShelf.frequency.value = cfg.airFreq;
-    airShelf.gain.value = cfg.airGain * intensity;
+    airShelf.gain.value = Math.max(-14, Math.min(15, cfg.airGain * intensity * 1.25));
 
     const tapeRollOff = offline.createBiquadFilter();
     tapeRollOff.type = 'lowpass';
     tapeRollOff.frequency.value = (presetName === 'tape') ? Math.max(7500, 15000 - 5500 * intensity) : 20000;
 
     const saturator = offline.createWaveShaper();
-    const effDrive = 1 + (cfg.drive - 1) * intensity;
+    const effDrive = Math.max(1.02, 1 + (cfg.drive - 1) * intensity * 1.35);
     saturator.curve = makeAnalogCurve(effDrive);
     saturator.oversample = oversampleMode;
 
