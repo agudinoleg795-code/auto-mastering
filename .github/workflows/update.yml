@@ -1,4 +1,4 @@
-name: Fix Lag and Clean DSP
+name: Instant Live DSP Fix
 on:
   push:
     paths:
@@ -10,42 +10,89 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Make Live DSP and clean sound
+      - name: Replace preview with instant Live DSP
         run: |
           python3 - << 'EOF'
           with open('index.html', 'r', encoding='utf-8') as f:
               s = f.read()
 
-          s = s.replace("const intensityScale = 0.15 + Math.pow((intensityPct - 15) / 85, 1.35) * 2.35;", "const intensityScale = 0.25 + ((intensityPct - 15) / 85) * 1.15;")
-          s = s.replace("glueComp.threshold.value = Math.max(-32, -14 - intensity * 7);", "glueComp.threshold.value = -14 - intensity * 4;")
-          s = s.replace("nyComp.threshold.value = Math.max(-38, -22 - intensity * 7);", "nyComp.threshold.value = -22 - intensity * 4;")
-          s = s.replace("subShelf.gain.value = Math.max(-12, Math.min(15, cfg.subGain * intensity * 1.25));", "subShelf.gain.value = Math.max(-6, Math.min(6.5, cfg.subGain * intensity * 0.75));")
-          s = s.replace("presPeak.gain.value = Math.max(-10, Math.min(13, cfg.presGain * intensity * 1.25));", "presPeak.gain.value = Math.max(-6, Math.min(6.5, cfg.presGain * intensity * 0.8));")
-          s = s.replace("airShelf.gain.value = Math.max(-14, Math.min(15, cfg.airGain * intensity * 1.25));", "airShelf.gain.value = Math.max(-8, Math.min(7.5, cfg.airGain * intensity * 0.85));")
-          s = s.replace("const effDrive = Math.max(1.02, 1 + (cfg.drive - 1) * intensity * 1.35);", "const effDrive = Math.max(1.02, 1 + (cfg.drive - 1) * intensity * 0.55);")
+          i1 = s.find("async function rebuildMasterPreview()")
+          i2 = s.find("playBtn.onclick =")
+          if i1 != -1 and i2 != -1:
+              live_code = '\n'.join([
+                  "let liveNodes = null;",
+                  "  function updateLiveDSP() {",
+                  "    if (!liveNodes || !playCtx) return;",
+                  "    const cfg = STUDIO_PRESETS[selectedPreset] || STUDIO_PRESETS.universal;",
+                  "    const intensity = 0.25 + ((intensityPct - 15) / 85) * 1.15;",
+                  "    const t = playCtx.currentTime;",
+                  "    const isMaster = (mode === 'mastered');",
+                  "    liveNodes.hp.frequency.setTargetAtTime(isMaster ? cfg.hp : 20, t, 0.02);",
+                  "    liveNodes.sub.frequency.setTargetAtTime(cfg.subFreq, t, 0.02);",
+                  "    liveNodes.sub.gain.setTargetAtTime(isMaster ? Math.max(-5, Math.min(5.5, cfg.subGain * intensity * 0.65)) : 0, t, 0.02);",
+                  "    liveNodes.mud.frequency.setTargetAtTime(cfg.mudFreq, t, 0.02);",
+                  "    liveNodes.mud.gain.setTargetAtTime(isMaster ? Math.max(-5, Math.min(3.5, cfg.mudGain * intensity * 0.75)) : 0, t, 0.02);",
+                  "    liveNodes.pres.frequency.setTargetAtTime(cfg.presFreq, t, 0.02);",
+                  "    liveNodes.pres.gain.setTargetAtTime(isMaster ? Math.max(-5, Math.min(5.5, cfg.presGain * intensity * 0.7)) : 0, t, 0.02);",
+                  "    liveNodes.air.frequency.setTargetAtTime(cfg.airFreq, t, 0.02);",
+                  "    liveNodes.air.gain.setTargetAtTime(isMaster ? Math.max(-7, Math.min(6.5, cfg.airGain * intensity * 0.75)) : 0, t, 0.02);",
+                  "    liveNodes.lp.frequency.setTargetAtTime((isMaster && selectedPreset === 'tape') ? Math.max(7500, 15000 - 4500 * intensity) : 20500, t, 0.02);",
+                  "    liveNodes.comp.threshold.setTargetAtTime(isMaster ? (-14 - intensity * 3.5) : 0, t, 0.02);",
+                  "    liveNodes.comp.ratio.setTargetAtTime(isMaster ? Math.min(5.5, cfg.glueRatio) : 1, t, 0.02);",
+                  "    liveNodes.gain.gain.setTargetAtTime(isMaster ? (1 + (cfg.gain - 1) * intensity * 0.55) : 1.0, t, 0.02);",
+                  "  }",
+                  "  async function rebuildMasterPreview() {",
+                  "    uploadSub.textContent = `✅ ${selectedPreset.toUpperCase()} (${intensityPct}%) • ${bitDepth}-bit WAV`;",
+                  "    updateLiveDSP();",
+                  "  }\n\n  "
+              ])
+              s = s[:i1] + live_code + s[i2:]
 
-          old_preview = "  async function rebuildMasterPreview() {\n    uploadSub.textContent = `⏳ Рендер ${selectedPreset.toUpperCase()}...`;\n    await new Promise(r => setTimeout(r, 25));\n    const intensityScale = 0.25 + ((intensityPct - 15) / 85) * 1.15;\n    masteredBuffer = await processStudioChain(rawBuffer, selectedPreset, intensityScale, 'none');\n    uploadSub.textContent = `✅ ${selectedPreset.toUpperCase()} (${intensityPct}%) • ${bitDepth}-bit WAV`;\n    if (isPlaying && mode === 'mastered') {\n      const pos = getCurrentPlaybackTime();\n      stopPlayback();\n      pauseOffset = pos;\n      startPlayback();\n    }\n  }"
+          s1 = s.find("function startPlayback()")
+          s2 = s.find("function stopPlayback()")
+          if s1 != -1 and s2 != -1:
+              live_play = '\n'.join([
+                  "function startPlayback() {",
+                  "    if (!rawBuffer) return;",
+                  "    if (playCtx.state === 'suspended') playCtx.resume();",
+                  "    sourceNode = playCtx.createBufferSource();",
+                  "    sourceNode.buffer = rawBuffer;",
+                  "    const hp = playCtx.createBiquadFilter(); hp.type = 'highpass';",
+                  "    const sub = playCtx.createBiquadFilter(); sub.type = 'lowshelf';",
+                  "    const mud = playCtx.createBiquadFilter(); mud.type = 'peaking'; mud.Q.value = 1.3;",
+                  "    const pres = playCtx.createBiquadFilter(); pres.type = 'peaking'; pres.Q.value = 1.0;",
+                  "    const air = playCtx.createBiquadFilter(); air.type = 'highshelf';",
+                  "    const lp = playCtx.createBiquadFilter(); lp.type = 'lowpass';",
+                  "    const comp = playCtx.createDynamicsCompressor(); comp.knee.value = 10; comp.attack.value = 0.015; comp.release.value = 0.16;",
+                  "    const gain = playCtx.createGain();",
+                  "    const lim = playCtx.createDynamicsCompressor(); lim.threshold.value = -1.2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.06;",
+                  "    sourceNode.connect(hp); hp.connect(sub); sub.connect(mud); mud.connect(pres); pres.connect(air); air.connect(lp); lp.connect(comp); comp.connect(gain); gain.connect(lim); lim.connect(playCtx.destination);",
+                  "    liveNodes = { hp, sub, mud, pres, air, lp, comp, gain, lim };",
+                  "    updateLiveDSP();",
+                  "    startTime = playCtx.currentTime - pauseOffset;",
+                  "    sourceNode.start(0, pauseOffset);",
+                  "    isPlaying = true;",
+                  "    playIcon.innerHTML = '<rect x=\"6\" y=\"4\" width=\"4\" height=\"16\"/><rect x=\"14\" y=\"4\" width=\"4\" height=\"16\"/>';",
+                  "    sourceNode.onended = () => {",
+                  "      if (isPlaying && getCurrentPlaybackTime() >= rawBuffer.duration - 0.08) {",
+                  "        stopPlayback(); pauseOffset = 0; drawWaveform(0); curTimeEl.textContent = '00:00';",
+                  "      }",
+                  "    };",
+                  "    updateWaveLoop();",
+                  "  }\n\n  "
+              ])
+              s = s[:s1] + live_play + s[s2:]
 
-          new_preview = "  let liveNodes = null;\n  function updateLiveDSP() {\n    if (!liveNodes || !playCtx) return;\n    const cfg = STUDIO_PRESETS[selectedPreset] || STUDIO_PRESETS.universal;\n    const intensity = 0.25 + ((intensityPct - 15) / 85) * 1.15;\n    const t = playCtx.currentTime;\n    const isMaster = (mode === 'mastered');\n    liveNodes.hp.frequency.setTargetAtTime(isMaster ? cfg.hp : 20, t, 0.02);\n    liveNodes.sub.frequency.setTargetAtTime(cfg.subFreq, t, 0.02);\n    liveNodes.sub.gain.setTargetAtTime(isMaster ? Math.max(-6, Math.min(6.5, cfg.subGain * intensity * 0.75)) : 0, t, 0.02);\n    liveNodes.mud.frequency.setTargetAtTime(cfg.mudFreq, t, 0.02);\n    liveNodes.mud.gain.setTargetAtTime(isMaster ? Math.max(-6, Math.min(4, cfg.mudGain * intensity * 0.8)) : 0, t, 0.02);\n    liveNodes.pres.frequency.setTargetAtTime(cfg.presFreq, t, 0.02);\n    liveNodes.pres.gain.setTargetAtTime(isMaster ? Math.max(-6, Math.min(6.5, cfg.presGain * intensity * 0.8)) : 0, t, 0.02);\n    liveNodes.air.frequency.setTargetAtTime(cfg.airFreq, t, 0.02);\n    liveNodes.air.gain.setTargetAtTime(isMaster ? Math.max(-8, Math.min(7.5, cfg.airGain * intensity * 0.85)) : 0, t, 0.02);\n    liveNodes.lp.frequency.setTargetAtTime((isMaster && selectedPreset === 'tape') ? Math.max(7000, 15000 - 4500 * intensity) : 20500, t, 0.02);\n    liveNodes.comp.threshold.setTargetAtTime(isMaster ? (-14 - intensity * 4) : 0, t, 0.02);\n    liveNodes.comp.ratio.setTargetAtTime(isMaster ? Math.min(6, cfg.glueRatio) : 1, t, 0.02);\n    liveNodes.gain.gain.setTargetAtTime(isMaster ? (1 + (cfg.gain - 1) * intensity * 0.65) : 1.0, t, 0.02);\n  }\n  async function rebuildMasterPreview() {\n    uploadSub.textContent = `✅ ${selectedPreset.toUpperCase()} (${intensityPct}%) • ${bitDepth}-bit WAV`;\n    updateLiveDSP();\n  }"
-
-          s = s.replace(old_preview, new_preview)
-
-          old_start = "    const buf = (mode === 'mastered' && masteredBuffer) ? masteredBuffer : rawBuffer;\n    if (!buf) return;\n    if (playCtx.state === 'suspended') playCtx.resume();\n\n    sourceNode = playCtx.createBufferSource();\n    sourceNode.buffer = buf;\n    sourceNode.connect(playCtx.destination);"
-
-          new_start = "    const buf = rawBuffer;\n    if (!buf) return;\n    if (playCtx.state === 'suspended') playCtx.resume();\n    sourceNode = playCtx.createBufferSource();\n    sourceNode.buffer = buf;\n    const hp = playCtx.createBiquadFilter(); hp.type = 'highpass';\n    const sub = playCtx.createBiquadFilter(); sub.type = 'lowshelf';\n    const mud = playCtx.createBiquadFilter(); mud.type = 'peaking'; mud.Q.value = 1.3;\n    const pres = playCtx.createBiquadFilter(); pres.type = 'peaking'; pres.Q.value = 1.0;\n    const air = playCtx.createBiquadFilter(); air.type = 'highshelf';\n    const lp = playCtx.createBiquadFilter(); lp.type = 'lowpass';\n    const comp = playCtx.createDynamicsCompressor(); comp.knee.value = 10; comp.attack.value = 0.015; comp.release.value = 0.16;\n    const gain = playCtx.createGain();\n    const lim = playCtx.createDynamicsCompressor(); lim.threshold.value = -1.0; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.06;\n    sourceNode.connect(hp); hp.connect(sub); sub.connect(mud); mud.connect(pres); pres.connect(air); air.connect(lp); lp.connect(comp); comp.connect(gain); gain.connect(lim); lim.connect(playCtx.destination);\n    liveNodes = { hp, sub, mud, pres, air, lp, comp, gain, lim };\n    updateLiveDSP();"
-
-          s = s.replace(old_start, new_start)
-          s = s.replace("    if (isPlaying) {\n      const currentPos = getCurrentPlaybackTime();\n      stopPlayback();\n      pauseOffset = currentPos;\n      startPlayback();\n    }", "    if (isPlaying) updateLiveDSP();")
-          s = s.replace("intValue.textContent = intensityPct + '%';", "intValue.textContent = intensityPct + '%'; updateLiveDSP();")
+          s = s.replace("intValue.textContent = intensityPct + '%';", "intValue.textContent = intensityPct + '%'; intensitySlider.style.background = `linear-gradient(90deg, #f5b041 ${((intensityPct - 15) / 85) * 100}%, rgba(255,255,255,0.15) ${((intensityPct - 15) / 85) * 100}%)`; if (typeof updateLiveDSP === 'function') updateLiveDSP();")
 
           with open('index.html', 'w', encoding='utf-8') as f:
               f.write(s)
           EOF
-      - name: Commit clean live DSP
+      - name: Commit instant DSP
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@https://github.com"
           git add index.html
-          git commit -m "Switch preview to zero-latency Live Web Audio DSP"
+          git commit -m "Enable zero-latency Live DSP and fix slider fill"
           git push
           
