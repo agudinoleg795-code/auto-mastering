@@ -1,4 +1,4 @@
-name: Fix Slider Fill and Response
+name: Clean Export WAV Sound
 on:
   push:
     paths:
@@ -10,41 +10,31 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Fix slider visual and audio curve
+      - name: Remove export clipping
         run: |
           python3 - << 'EOF'
           with open('index.html', 'r', encoding='utf-8') as f:
               s = f.read()
 
-          # 1. Делаем живой отклик ползунка: и визуальная полоска, и звук меняются плавно и заметно
-          old_slider = "intensitySlider.oninput = () => {"
-          new_slider = """function syncSliderUI() {
-            const pct = ((intensityPct - 15) / 85) * 100;
-            intensitySlider.style.setProperty('background', `linear-gradient(90deg, #f5b041 ${pct}%, rgba(255,255,255,0.15) ${pct}%)`, 'important');
-            intValue.textContent = intensityPct + '%';
-            if (typeof updateLiveDSP === 'function') updateLiveDSP();
-          }
-          window.addEventListener('DOMContentLoaded', syncSliderUI);
-          intensitySlider.addEventListener('input', () => {
-            intensityPct = parseInt(intensitySlider.value, 10);
-            syncSliderUI();
-          });
-          intensitySlider.oninput = () => {"""
+          # 1. Мягкая параллельная компрессия без перегруза входа
+          s = s.replace("nyGain.gain.value = Math.min(1.2, cfg.nyMix * intensity);", "nyGain.gain.value = Math.min(0.45, cfg.nyMix * intensity * 0.5);")
 
-          if "function syncSliderUI()" not in s:
-              s = s.replace(old_slider, new_slider)
+          # 2. Убираем лишний буст громкости перед лимитером, который вызывал хрип
+          s = s.replace("makeupGain.gain.value = 1 + (cfg.gain - 1) * Math.min(1.6, intensity);", "makeupGain.gain.value = 1 + (cfg.gain - 1) * Math.min(0.85, intensity * 0.65);")
 
-          # 2. Усиливаем диапазон изменения звука от ползунка (от еле заметного на 15% до плотного студийного на 100%)
-          s = s.replace("const intensity = 0.25 + ((intensityPct - 15) / 85) * 1.15;", "const intensity = 0.10 + Math.pow((intensityPct - 15) / 85, 1.2) * 1.65;")
+          # 3. Мягкий студийный лимитер с запасом -1.5 dB (без цифрового клиппинга)
+          s = s.replace("brickwall.threshold.value = -0.8;", "brickwall.threshold.value = -1.5;")
+          s = s.replace("brickwall.knee.value = 0;", "brickwall.knee.value = 3;")
+          s = s.replace("brickwall.release.value = 0.06;", "brickwall.release.value = 0.12;")
 
           with open('index.html', 'w', encoding='utf-8') as f:
               f.write(s)
           EOF
-      - name: Commit slider fix
+      - name: Commit clean export
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@https://github.com"
           git add index.html
-          git commit -m "Fix slider track fill and expand intensity dynamic range"
+          git commit -m "Eliminate export clipping and match live clean sound"
           git push
           
