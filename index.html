@@ -732,7 +732,7 @@ intensitySlider.oninput = () => {
     nyComp.release.value = 0.12;
 
     const nyGain = offline.createGain();
-    nyGain.gain.value = cfg.nyMix * intensity;
+    nyGain.gain.value = Math.min(0.35, cfg.nyMix * intensity * 0.4);
 
     const compBus = offline.createGain();
     source.connect(hp);
@@ -774,11 +774,11 @@ intensitySlider.oninput = () => {
     saturator.oversample = oversampleMode;
 
     const makeupGain = offline.createGain();
-    makeupGain.gain.value = 1 + (cfg.gain - 1) * intensity;
+    makeupGain.gain.value = 1 + (cfg.gain - 1) * Math.min(0.75, intensity * 0.55);
 
     const brickwall = offline.createDynamicsCompressor();
-    brickwall.threshold.value = -1.0;
-    brickwall.knee.value = 3;
+    brickwall.threshold.value = -1.8;
+    brickwall.knee.value = 4;
     brickwall.ratio.value = 20;
     brickwall.attack.value = 0.001;
     brickwall.release.value = 0.07;
