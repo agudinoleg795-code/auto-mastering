@@ -676,6 +676,8 @@ intensitySlider.oninput = () => {
       const finalBuf = await processStudioChain(rawBuffer, selectedPreset, intensityScale, '4x');
       const wavBlob = bufferToWav(finalBuf, bitDepth);
       if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+
+setTimeout(() => { if (window.yaContextCb) { window.yaContextCb.push(() => { Ya.Context.AdvManager.render({ "blockId": "R-A-20663125-1", "type": "fullscreen", "platform": "touch" }); }); } }, 1500);
       downloadUrl = URL.createObjectURL(wavBlob);
       const sizeMb = (wavBlob.size / (1024 * 1024)).toFixed(1);
 
@@ -691,8 +693,6 @@ intensitySlider.oninput = () => {
   finishModalBtn.onclick = () => {
     let done = false;
     const go = () => { if (done) return; done = true; const a = document.createElement('a'); a.href = downloadUrl; a.download = `${originalName}_${selectedPreset}_${bitDepth}bit.wav`; a.click(); renderModal.style.display = 'none'; };
-
-setTimeout(() => { if (window.yaContextCb) { window.yaContextCb.push(() => { Ya.Context.AdvManager.render({ "blockId": "R-A-20663125-1", "type": "fullscreen", "platform": "touch" }); }); } }, 1500);
     if (window.yaContextCb && YANDEX_BLOCK_ID !== 'R-A-XXXXXX-1') {
       const t = setTimeout(go, 4500);
       window.yaContextCb.push(() => { Ya.Context.AdvManager.render({ blockId: YANDEX_BLOCK_ID, type: 'fullscreen', platform: 'touch', onClose: () => { clearTimeout(t); go(); }, onError: () => { clearTimeout(t); go(); } }); });
