@@ -388,7 +388,7 @@
 
   intensitySlider.oninput = () => {
     intensityPct = parseInt(intensitySlider.value, 10);
-    intValue.textContent = intensityPct + '%'; updateLiveDSP();
+    intValue.textContent = intensityPct + '%'; intensitySlider.style.background = `linear-gradient(90deg, #f5b041 ${((intensityPct - 15) / 85) * 100}%, rgba(255,255,255,0.15) ${((intensityPct - 15) / 85) * 100}%)`; if (typeof updateLiveDSP === 'function') updateLiveDSP(); updateLiveDSP();
     const pct = ((intensityPct - 15) / 85) * 100;
     intensitySlider.style.background = `linear-gradient(90deg, #f5b041 ${pct}%, rgba(255,255,255,0.15) ${pct}%)`;
   };
@@ -435,7 +435,7 @@
           if (data.intensity) {
             intensityPct = data.intensity;
             intensitySlider.value = intensityPct;
-            intValue.textContent = intensityPct + '%'; updateLiveDSP();
+            intValue.textContent = intensityPct + '%'; intensitySlider.style.background = `linear-gradient(90deg, #f5b041 ${((intensityPct - 15) / 85) * 100}%, rgba(255,255,255,0.15) ${((intensityPct - 15) / 85) * 100}%)`; if (typeof updateLiveDSP === 'function') updateLiveDSP(); updateLiveDSP();
           }
           await loadAudioFile(data.file, false);
         }
@@ -484,18 +484,30 @@
       playCtx.resume();
     }
   });
-                async function rebuildMasterPreview() {
-    uploadSub.textContent = `⏳ Рендер ${selectedPreset.toUpperCase()}...`;
-    await new Promise(r => setTimeout(r, 30));
-    const intensityScale = 0.25 + ((intensityPct - 15) / 85) * 1.15;
-    masteredBuffer = await processStudioChain(rawBuffer, selectedPreset, intensityScale, 'none');
+                let liveNodes = null;
+  function updateLiveDSP() {
+    if (!liveNodes || !playCtx) return;
+    const cfg = STUDIO_PRESETS[selectedPreset] || STUDIO_PRESETS.universal;
+    const intensity = 0.25 + ((intensityPct - 15) / 85) * 1.15;
+    const t = playCtx.currentTime;
+    const isMaster = (mode === 'mastered');
+    liveNodes.hp.frequency.setTargetAtTime(isMaster ? cfg.hp : 20, t, 0.02);
+    liveNodes.sub.frequency.setTargetAtTime(cfg.subFreq, t, 0.02);
+    liveNodes.sub.gain.setTargetAtTime(isMaster ? Math.max(-5, Math.min(5.5, cfg.subGain * intensity * 0.65)) : 0, t, 0.02);
+    liveNodes.mud.frequency.setTargetAtTime(cfg.mudFreq, t, 0.02);
+    liveNodes.mud.gain.setTargetAtTime(isMaster ? Math.max(-5, Math.min(3.5, cfg.mudGain * intensity * 0.75)) : 0, t, 0.02);
+    liveNodes.pres.frequency.setTargetAtTime(cfg.presFreq, t, 0.02);
+    liveNodes.pres.gain.setTargetAtTime(isMaster ? Math.max(-5, Math.min(5.5, cfg.presGain * intensity * 0.7)) : 0, t, 0.02);
+    liveNodes.air.frequency.setTargetAtTime(cfg.airFreq, t, 0.02);
+    liveNodes.air.gain.setTargetAtTime(isMaster ? Math.max(-7, Math.min(6.5, cfg.airGain * intensity * 0.75)) : 0, t, 0.02);
+    liveNodes.lp.frequency.setTargetAtTime((isMaster && selectedPreset === 'tape') ? Math.max(7500, 15000 - 4500 * intensity) : 20500, t, 0.02);
+    liveNodes.comp.threshold.setTargetAtTime(isMaster ? (-14 - intensity * 3.5) : 0, t, 0.02);
+    liveNodes.comp.ratio.setTargetAtTime(isMaster ? Math.min(5.5, cfg.glueRatio) : 1, t, 0.02);
+    liveNodes.gain.gain.setTargetAtTime(isMaster ? (1 + (cfg.gain - 1) * intensity * 0.55) : 1.0, t, 0.02);
+  }
+  async function rebuildMasterPreview() {
     uploadSub.textContent = `✅ ${selectedPreset.toUpperCase()} (${intensityPct}%) • ${bitDepth}-bit WAV`;
-    if (isPlaying && mode === 'mastered') {
-      const pos = getCurrentPlaybackTime();
-      stopPlayback();
-      pauseOffset = pos;
-      startPlayback();
-    }
+    updateLiveDSP();
   }
 
   playBtn.onclick = async () => {
@@ -512,11 +524,10 @@
   };
 
   function startPlayback() {
-    const buf = rawBuffer;
-    if (!buf) return;
+    if (!rawBuffer) return;
     if (playCtx.state === 'suspended') playCtx.resume();
     sourceNode = playCtx.createBufferSource();
-    sourceNode.buffer = buf;
+    sourceNode.buffer = rawBuffer;
     const hp = playCtx.createBiquadFilter(); hp.type = 'highpass';
     const sub = playCtx.createBiquadFilter(); sub.type = 'lowshelf';
     const mud = playCtx.createBiquadFilter(); mud.type = 'peaking'; mud.Q.value = 1.3;
@@ -525,7 +536,7 @@
     const lp = playCtx.createBiquadFilter(); lp.type = 'lowpass';
     const comp = playCtx.createDynamicsCompressor(); comp.knee.value = 10; comp.attack.value = 0.015; comp.release.value = 0.16;
     const gain = playCtx.createGain();
-    const lim = playCtx.createDynamicsCompressor(); lim.threshold.value = -1.0; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.06;
+    const lim = playCtx.createDynamicsCompressor(); lim.threshold.value = -1.2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.06;
     sourceNode.connect(hp); hp.connect(sub); sub.connect(mud); mud.connect(pres); pres.connect(air); air.connect(lp); lp.connect(comp); comp.connect(gain); gain.connect(lim); lim.connect(playCtx.destination);
     liveNodes = { hp, sub, mud, pres, air, lp, comp, gain, lim };
     updateLiveDSP();
@@ -533,13 +544,9 @@
     sourceNode.start(0, pauseOffset);
     isPlaying = true;
     playIcon.innerHTML = '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>';
-
     sourceNode.onended = () => {
-      if (isPlaying && getCurrentPlaybackTime() >= buf.duration - 0.08) {
-        stopPlayback();
-        pauseOffset = 0;
-        drawWaveform(0);
-        curTimeEl.textContent = "00:00";
+      if (isPlaying && getCurrentPlaybackTime() >= rawBuffer.duration - 0.08) {
+        stopPlayback(); pauseOffset = 0; drawWaveform(0); curTimeEl.textContent = '00:00';
       }
     };
     updateWaveLoop();
