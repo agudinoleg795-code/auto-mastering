@@ -13,25 +13,44 @@ jobs:
       - name: Remove ad box and clean export audio
         run: |
           python3 - << 'EOF'
-          with open('index.html', 'r', encoding='utf-8') as f:
-              s = f.read()
+          import glob, re
 
-          s = s.replace('<div class="ad-slot" id="yandex_rtb_R-A-XXXXXX-1">Реклама Яндекс РСЯ</div>', '')
-          s = s.replace("const effDrive = Math.max(1.02, 1 + (cfg.drive - 1) * intensity * 0.55);", "const effDrive = Math.max(1.01, 1 + (cfg.drive - 1) * intensity * 0.25);")
-          s = s.replace("const effDrive = 1 + (cfg.drive - 1) * intensity;", "const effDrive = Math.max(1.01, 1 + (cfg.drive - 1) * intensity * 0.25);")
-          s = s.replace("nyGain.gain.value = Math.min(1.2, cfg.nyMix * intensity);", "nyGain.gain.value = Math.min(0.35, cfg.nyMix * intensity * 0.4);")
-          s = s.replace("makeupGain.gain.value = 1 + (cfg.gain - 1) * Math.min(1.6, intensity);", "makeupGain.gain.value = 1 + (cfg.gain - 1) * Math.min(0.75, intensity * 0.55);")
-          s = s.replace("brickwall.threshold.value = -0.8;", "brickwall.threshold.value = -1.8;")
-          s = s.replace("brickwall.knee.value = 0;", "brickwall.knee.value = 4;")
+          files = glob.glob('**/*.html', recursive=True) + glob.glob('**/*.js', recursive=True)
+          changed_files = []
 
-          with open('index.html', 'w', encoding='utf-8') as f:
-              f.write(s)
+          for path in files:
+              with open(path, 'r', encoding='utf-8') as f:
+                  orig = f.read()
+              s = orig
+
+              # 1. Удаляем рекламный блок Яндекс РСЯ
+              s = re.sub(r'<div[^>]*class=["\']ad-slot["\'][^>]*>.*?</div>', '', s, flags=re.DOTALL)
+
+              # 2. Смягчаем сатурацию, параллельную компрессию и лимитер
+              s = re.sub(r'const\s+effDrive\s*=.*?;', 'const effDrive = Math.max(1.01, 1 + (cfg.drive - 1) * intensity * 0.25);', s)
+              s = re.sub(r'nyGain\.gain\.value\s*=.*?;', 'nyGain.gain.value = Math.min(0.35, cfg.nyMix * intensity * 0.4);', s)
+              s = re.sub(r'makeupGain\.gain\.value\s*=.*?;', 'makeupGain.gain.value = 1 + (cfg.gain - 1) * Math.min(0.75, intensity * 0.55);', s)
+              s = re.sub(r'brickwall\.threshold\.value\s*=.*?;', 'brickwall.threshold.value = -1.8;', s)
+              s = re.sub(r'brickwall\.knee\.value\s*=.*?;', 'brickwall.knee.value = 4;', s)
+
+              if s != orig:
+                  with open(path, 'w', encoding='utf-8') as f:
+                      f.write(s)
+                  changed_files.append(path)
+                  print(f"Обновлен файл: {path}")
+
+          if not changed_files:
+              print("ВНИМАНИЕ: совпадений не найдено ни в одном файле.")
           EOF
       - name: Commit clean UI and audio
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@https://github.com"
-          git add index.html
-          git commit -m "Remove inner ad slot and clean WAV output"
-          git push
+          git add .
+          if ! git diff --cached --quiet; then
+            git commit -m "Remove inner ad slot and clean WAV output"
+            git push
+          else
+            echo "Нет изменений для коммита"
+          fi
           
