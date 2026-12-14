@@ -388,7 +388,7 @@
 
   intensitySlider.oninput = () => {
     intensityPct = parseInt(intensitySlider.value, 10);
-    intValue.textContent = intensityPct + '%';
+    intValue.textContent = intensityPct + '%'; updateLiveDSP();
     const pct = ((intensityPct - 15) / 85) * 100;
     intensitySlider.style.background = `linear-gradient(90deg, #f5b041 ${pct}%, rgba(255,255,255,0.15) ${pct}%)`;
   };
@@ -404,12 +404,7 @@
     mode = newMode;
     btnOriginal.classList.toggle('active', mode === 'original');
     btnMastered.classList.toggle('active', mode === 'mastered');
-    if (isPlaying) {
-      const currentPos = getCurrentPlaybackTime();
-      stopPlayback();
-      pauseOffset = currentPos;
-      startPlayback();
-    }
+    if (isPlaying) updateLiveDSP();
   }
 
   function saveTrackToDB(file, preset, intensity) {
@@ -440,7 +435,7 @@
           if (data.intensity) {
             intensityPct = data.intensity;
             intensitySlider.value = intensityPct;
-            intValue.textContent = intensityPct + '%';
+            intValue.textContent = intensityPct + '%'; updateLiveDSP();
           }
           await loadAudioFile(data.file, false);
         }
@@ -492,7 +487,7 @@
                 async function rebuildMasterPreview() {
     uploadSub.textContent = `⏳ Рендер ${selectedPreset.toUpperCase()}...`;
     await new Promise(r => setTimeout(r, 30));
-    const intensityScale = 0.15 + Math.pow((intensityPct - 15) / 85, 1.35) * 2.35;
+    const intensityScale = 0.25 + ((intensityPct - 15) / 85) * 1.15;
     masteredBuffer = await processStudioChain(rawBuffer, selectedPreset, intensityScale, 'none');
     uploadSub.textContent = `✅ ${selectedPreset.toUpperCase()} (${intensityPct}%) • ${bitDepth}-bit WAV`;
     if (isPlaying && mode === 'mastered') {
@@ -517,13 +512,23 @@
   };
 
   function startPlayback() {
-    const buf = (mode === 'mastered' && masteredBuffer) ? masteredBuffer : rawBuffer;
+    const buf = rawBuffer;
     if (!buf) return;
     if (playCtx.state === 'suspended') playCtx.resume();
-
     sourceNode = playCtx.createBufferSource();
     sourceNode.buffer = buf;
-    sourceNode.connect(playCtx.destination);
+    const hp = playCtx.createBiquadFilter(); hp.type = 'highpass';
+    const sub = playCtx.createBiquadFilter(); sub.type = 'lowshelf';
+    const mud = playCtx.createBiquadFilter(); mud.type = 'peaking'; mud.Q.value = 1.3;
+    const pres = playCtx.createBiquadFilter(); pres.type = 'peaking'; pres.Q.value = 1.0;
+    const air = playCtx.createBiquadFilter(); air.type = 'highshelf';
+    const lp = playCtx.createBiquadFilter(); lp.type = 'lowpass';
+    const comp = playCtx.createDynamicsCompressor(); comp.knee.value = 10; comp.attack.value = 0.015; comp.release.value = 0.16;
+    const gain = playCtx.createGain();
+    const lim = playCtx.createDynamicsCompressor(); lim.threshold.value = -1.0; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.06;
+    sourceNode.connect(hp); hp.connect(sub); sub.connect(mud); mud.connect(pres); pres.connect(air); air.connect(lp); lp.connect(comp); comp.connect(gain); gain.connect(lim); lim.connect(playCtx.destination);
+    liveNodes = { hp, sub, mud, pres, air, lp, comp, gain, lim };
+    updateLiveDSP();
     startTime = playCtx.currentTime - pauseOffset;
     sourceNode.start(0, pauseOffset);
     isPlaying = true;
@@ -649,7 +654,7 @@
     }, 280);
 
     setTimeout(async () => {
-      const intensityScale = 0.15 + Math.pow((intensityPct - 15) / 85, 1.35) * 2.35;
+      const intensityScale = 0.25 + ((intensityPct - 15) / 85) * 1.15;
       const finalBuf = await processStudioChain(rawBuffer, selectedPreset, intensityScale, '4x');
       const wavBlob = bufferToWav(finalBuf, bitDepth);
       if (downloadUrl) URL.revokeObjectURL(downloadUrl);
@@ -695,14 +700,14 @@
     hp.frequency.value = cfg.hp;
 
     const glueComp = offline.createDynamicsCompressor();
-    glueComp.threshold.value = Math.max(-32, -14 - intensity * 7);
+    glueComp.threshold.value = -14 - intensity * 4;
     glueComp.knee.value = 12;
     glueComp.ratio.value = Math.min(6, cfg.glueRatio * (0.6 + 0.4 * intensity));
     glueComp.attack.value = 0.018;
     glueComp.release.value = 0.18;
 
     const nyComp = offline.createDynamicsCompressor();
-    nyComp.threshold.value = Math.max(-38, -22 - intensity * 7);
+    nyComp.threshold.value = -22 - intensity * 4;
     nyComp.knee.value = 6;
     nyComp.ratio.value = 8;
     nyComp.attack.value = 0.006;
@@ -722,7 +727,7 @@
     const subShelf = offline.createBiquadFilter();
     subShelf.type = 'lowshelf';
     subShelf.frequency.value = cfg.subFreq;
-    subShelf.gain.value = Math.max(-12, Math.min(15, cfg.subGain * intensity * 1.25));
+    subShelf.gain.value = Math.max(-6, Math.min(6.5, cfg.subGain * intensity * 0.75));
 
     const mudCut = offline.createBiquadFilter();
     mudCut.type = 'peaking';
@@ -734,19 +739,19 @@
     presPeak.type = 'peaking';
     presPeak.frequency.value = cfg.presFreq;
     presPeak.Q.value = 1.0;
-    presPeak.gain.value = Math.max(-10, Math.min(13, cfg.presGain * intensity * 1.25));
+    presPeak.gain.value = Math.max(-6, Math.min(6.5, cfg.presGain * intensity * 0.8));
 
     const airShelf = offline.createBiquadFilter();
     airShelf.type = 'highshelf';
     airShelf.frequency.value = cfg.airFreq;
-    airShelf.gain.value = Math.max(-14, Math.min(15, cfg.airGain * intensity * 1.25));
+    airShelf.gain.value = Math.max(-8, Math.min(7.5, cfg.airGain * intensity * 0.85));
 
     const tapeRollOff = offline.createBiquadFilter();
     tapeRollOff.type = 'lowpass';
     tapeRollOff.frequency.value = (presetName === 'tape') ? Math.max(7500, 15000 - 5500 * intensity) : 20000;
 
     const saturator = offline.createWaveShaper();
-    const effDrive = Math.max(1.02, 1 + (cfg.drive - 1) * intensity * 1.35);
+    const effDrive = Math.max(1.02, 1 + (cfg.drive - 1) * intensity * 0.55);
     saturator.curve = makeAnalogCurve(effDrive);
     saturator.oversample = oversampleMode;
 
