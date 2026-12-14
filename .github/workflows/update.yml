@@ -10,13 +10,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Remove ad box and clean export audio
+      - name: Remove ad box, clean export audio and add subtle studio width
         run: |
           python3 - << 'EOF'
           import glob, re
 
           files = glob.glob('**/*.html', recursive=True) + glob.glob('**/*.js', recursive=True)
           changed_files = []
+
+          studio_air = """
+          // Subtle Studio Air & Width (Mastering-grade: mono bass, 3.5% airy side)
+          const studioAirDry = ctx.createGain();
+          const studioAirWet = ctx.createGain();
+          const studioAirHpf = ctx.createBiquadFilter();
+          const studioAirDelay = ctx.createDelay(0.05);
+
+          studioAirHpf.type = 'highpass';
+          studioAirHpf.frequency.value = 320;
+          studioAirDelay.delayTime.value = 0.014;
+          studioAirDry.gain.value = 0.985;
+          studioAirWet.gain.value = 0.035;
+          """
 
           for path in files:
               with open(path, 'r', encoding='utf-8') as f:
@@ -33,6 +47,19 @@ jobs:
               s = re.sub(r'brickwall\.threshold\.value\s*=.*?;', 'brickwall.threshold.value = -1.8;', s)
               s = re.sub(r'brickwall\.knee\.value\s*=.*?;', 'brickwall.knee.value = 4;', s)
 
+              # 3. Встраиваем деликатный студийный воздух перед brickwall (без размытия атаки)
+              if 'studioAirDry' not in s and 'makeupGain.connect(brickwall);' in s:
+                  s = s.replace(
+                      'makeupGain.connect(brickwall);',
+                      studio_air + '\n'
+                      'makeupGain.connect(studioAirDry);\n'
+                      'makeupGain.connect(studioAirHpf);\n'
+                      'studioAirHpf.connect(studioAirDelay);\n'
+                      'studioAirDelay.connect(studioAirWet);\n'
+                      'studioAirDry.connect(brickwall);\n'
+                      'studioAirWet.connect(brickwall);'
+                  )
+
               if s != orig:
                   with open(path, 'w', encoding='utf-8') as f:
                       f.write(s)
@@ -48,7 +75,7 @@ jobs:
           git config user.email "github-actions[bot]@https://github.com"
           git add .
           if ! git diff --cached --quiet; then
-            git commit -m "Remove inner ad slot and clean WAV output"
+            git commit -m "Clean UI, crystal audio and subtle studio air"
             git push
           else
             echo "Нет изменений для коммита"
