@@ -4,7 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
   <title>Auto-Mastering — Audio Processing Suite</title>
-  
   <link rel="icon" type="image/png" href="icon.png" />
   <script>window.yaContextCb=window.yaContextCb||[]</script>
   <script src="https://yandex.ru" async></script>
@@ -29,9 +28,8 @@
       justify-content: center;
       padding: 18px 14px 36px;
     }
-        .app-wrap { width: 100%; max-width: 540px; display: flex; flex-direction: column; gap: 14px; }
+    .app-wrap { width: 100%; max-width: 540px; display: flex; flex-direction: column; gap: 14px; }
     @media (orientation: landscape) and (max-height: 550px) { .app-wrap { max-width: 780px; } }
-    
     .header { display: flex; align-items: center; justify-content: space-between; padding: 4px 2px; }
     .icon-circle {
       width: 38px; height: 38px; border-radius: 50%; background: var(--glass);
@@ -148,8 +146,8 @@
       background: linear-gradient(135deg, #f5b041, #e67e22); color: #111; font-weight: 700; font-size: 14px; cursor: pointer;
     }
   </style>
-  </head>
-  <body>
+</head>
+<body>
 
 <div class="app-wrap">
   <div class="header">
@@ -322,7 +320,7 @@
 <div class="modal-overlay" id="infoModal">
   <div class="modal-card">
     <h3>Studio Mastering DSP</h3>
-    <p>Обработка идёт локально в браузере в 32-bit float без потери качества: 4-полосный EQ, многополосный компрессор, параллельная NY-накачка, 4x-сатуратор, Mid/Side расширитель и лимитер -0.3 dBFS.</p>
+    <p>Обработка идёт локально в браузере в 32-bit float без потери качества: компрессия, параллельная NY-накачка, пост-эквалайзер пресета, сатуратор, Mid/Side расширитель и лимитер -0.3 dBFS.</p>
     <button class="modal-action-btn" onclick="document.getElementById('infoModal').style.display='none'">Понятно</button>
   </div>
 </div>
@@ -334,8 +332,8 @@
     <div class="ad-slot" id="yandex_rtb_R-A-XXXXXX-1">Реклама Яндекс РСЯ</div>
     <button class="modal-action-btn" id="finishModalBtn" style="display:none;">✅ Скачать готовый трек</button>
   </div>
-            </div>
-  <script>
+        </div>
+            <script>
   let rawBuffer = null;
   let masteredBuffer = null;
   let selectedPreset = 'universal';
@@ -414,7 +412,6 @@
     }
   }
 
-    // Сохранение и восстановление трека в IndexedDB (защита от сброса на телефоне)
   function saveTrackToDB(file, preset, intensity) {
     const req = indexedDB.open('AutoMasteringDB', 1);
     req.onupgradeneeded = (e) => e.target.result.createObjectStore('state');
@@ -482,7 +479,6 @@
     if (file) await loadAudioFile(file, true);
   };
 
-  // При возврате на вкладку — пробуждаем аудио и восстанавливаем трек, если вкладка перезагрузилась
   window.addEventListener('load', restoreTrackFromDB);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && isPlaying) {
@@ -492,9 +488,7 @@
       playCtx.resume();
     }
   });
-    
-
-    async function rebuildMasterPreview() {
+                async function rebuildMasterPreview() {
     uploadSub.textContent = `⏳ Рендер ${selectedPreset.toUpperCase()}...`;
     await new Promise(r => setTimeout(r, 30));
     const intensityScale = (intensityPct / 50);
@@ -506,11 +500,13 @@
       pauseOffset = pos;
       startPlayback();
     }
-    }
-        
+  }
 
-  playBtn.onclick = () => {
+  playBtn.onclick = async () => {
     if (!rawBuffer) return;
+    if (!playCtx) playCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (playCtx.state === 'suspended') await playCtx.resume();
+
     if (isPlaying) {
       pauseOffset = getCurrentPlaybackTime();
       stopPlayback();
@@ -533,7 +529,7 @@
     playIcon.innerHTML = '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>';
 
     sourceNode.onended = () => {
-      if (isPlaying && getCurrentPlaybackTime() >= buf.duration - 0.05) {
+      if (isPlaying && getCurrentPlaybackTime() >= buf.duration - 0.08) {
         stopPlayback();
         pauseOffset = 0;
         drawWaveform(0);
@@ -626,11 +622,11 @@
   let downloadUrl = null;
 
   exportBtn.onclick = () => {
-    if (!masteredBuffer) return;
+    if (!rawBuffer) return;
     renderModal.style.display = 'flex';
     finishModalBtn.style.display = 'none';
     progressBar.style.width = '10%';
-    renderTitle.textContent = `Экспорт ${bitDepth}-bit WAV... 10%`;
+    renderTitle.textContent = `Студийный рендер ${bitDepth}-bit... 10%`;
 
     if (window.yaContextCb) {
       window.yaContextCb.push(() => {
@@ -647,12 +643,14 @@
         p += Math.floor(Math.random() * 15) + 6;
         if (p > 92) p = 92;
         progressBar.style.width = p + '%';
-        renderTitle.textContent = `Экспорт ${bitDepth}-bit WAV... ${p}%`;
+        renderTitle.textContent = `Студийный рендер ${bitDepth}-bit... ${p}%`;
       }
     }, 280);
 
-    setTimeout(() => {
-      const wavBlob = bufferToWav(masteredBuffer, bitDepth);
+    setTimeout(async () => {
+      const intensityScale = (intensityPct / 50);
+      const finalBuf = await processStudioChain(rawBuffer, selectedPreset, intensityScale, '4x');
+      const wavBlob = bufferToWav(finalBuf, bitDepth);
       if (downloadUrl) URL.revokeObjectURL(downloadUrl);
       downloadUrl = URL.createObjectURL(wavBlob);
       const sizeMb = (wavBlob.size / (1024 * 1024)).toFixed(1);
@@ -662,7 +660,7 @@
       renderTitle.textContent = `Готово! (${sizeMb} МБ)`;
       finishModalBtn.textContent = `⬇️ Скачать ${bitDepth}-bit WAV (${sizeMb} МБ)`;
       finishModalBtn.style.display = 'block';
-    }, 600);
+    }, 300);
   };
 
   finishModalBtn.onclick = () => {
@@ -672,10 +670,7 @@
     a.click();
     renderModal.style.display = 'none';
   };
-    
-
-    
-  const STUDIO_PRESETS = {
+                const STUDIO_PRESETS = {
     universal: { hp: 30, subFreq: 85,  subGain: 4.5,  mudFreq: 320, mudGain: -2.5, presFreq: 2800, presGain: 2.5,  airFreq: 11000, airGain: 4.0,  lowCompRatio: 4.0, glueRatio: 3.2, nyMix: 0.25, drive: 1.25, gain: 1.25, width: 1.15 },
     fire:      { hp: 28, subFreq: 65,  subGain: 8.5,  mudFreq: 280, mudGain: -4.0, presFreq: 2500, presGain: 2.0,  airFreq: 10500, airGain: 4.5,  lowCompRatio: 6.0, glueRatio: 4.0, nyMix: 0.45, drive: 1.55, gain: 1.38, width: 1.10 },
     clarity:   { hp: 105,subFreq: 110, subGain: -2.5, mudFreq: 350, mudGain: -4.5, presFreq: 3200, presGain: 6.5,  airFreq: 10500, airGain: 7.5,  lowCompRatio: 3.0, glueRatio: 2.8, nyMix: 0.20, drive: 1.15, gain: 1.22, width: 1.25 },
@@ -685,7 +680,6 @@
     natural:   { hp: 25, subFreq: 80,  subGain: 1.2,  mudFreq: 300, mudGain: -1.0, presFreq: 2800, presGain: 1.0,  airFreq: 12000, airGain: 1.5,  lowCompRatio: 1.8, glueRatio: 1.5, nyMix: 0.05, drive: 1.04, gain: 1.08, width: 1.02 },
     cinematic: { hp: 24, subFreq: 55,  subGain: 8.0,  mudFreq: 450, mudGain: -4.5, presFreq: 2200, presGain: 1.5,  airFreq: 11000, airGain: 5.5,  lowCompRatio: 4.5, glueRatio: 3.5, nyMix: 0.35, drive: 1.40, gain: 1.32, width: 1.65 }
   };
-    
 
   async function processStudioChain(buffer, presetName, intensity, oversampleMode = '2x') {
     const cfg = STUDIO_PRESETS[presetName] || STUDIO_PRESETS.universal;
@@ -697,6 +691,31 @@
     hp.type = 'highpass';
     hp.frequency.value = cfg.hp;
 
+    const glueComp = offline.createDynamicsCompressor();
+    glueComp.threshold.value = -16;
+    glueComp.knee.value = 12;
+    glueComp.ratio.value = Math.min(6, cfg.glueRatio * (0.6 + 0.4 * intensity));
+    glueComp.attack.value = 0.018;
+    glueComp.release.value = 0.18;
+
+    const nyComp = offline.createDynamicsCompressor();
+    nyComp.threshold.value = -26;
+    nyComp.knee.value = 6;
+    nyComp.ratio.value = 8;
+    nyComp.attack.value = 0.006;
+    nyComp.release.value = 0.12;
+
+    const nyGain = offline.createGain();
+    nyGain.gain.value = cfg.nyMix * intensity;
+
+    const compBus = offline.createGain();
+    source.connect(hp);
+    hp.connect(glueComp);
+    hp.connect(nyComp);
+    nyComp.connect(nyGain);
+    glueComp.connect(compBus);
+    nyGain.connect(compBus);
+
     const subShelf = offline.createBiquadFilter();
     subShelf.type = 'lowshelf';
     subShelf.frequency.value = cfg.subFreq;
@@ -705,13 +724,13 @@
     const mudCut = offline.createBiquadFilter();
     mudCut.type = 'peaking';
     mudCut.frequency.value = cfg.mudFreq;
-    mudCut.Q.value = 1.4;
+    mudCut.Q.value = 1.3;
     mudCut.gain.value = cfg.mudGain * intensity;
 
     const presPeak = offline.createBiquadFilter();
     presPeak.type = 'peaking';
     presPeak.frequency.value = cfg.presFreq;
-    presPeak.Q.value = 1.1;
+    presPeak.Q.value = 1.0;
     presPeak.gain.value = cfg.presGain * intensity;
 
     const airShelf = offline.createBiquadFilter();
@@ -719,65 +738,9 @@
     airShelf.frequency.value = cfg.airFreq;
     airShelf.gain.value = cfg.airGain * intensity;
 
-    source.connect(hp);
-    hp.connect(subShelf);
-    subShelf.connect(mudCut);
-    mudCut.connect(presPeak);
-    presPeak.connect(airShelf);
-
-    const lowSplit = offline.createBiquadFilter();
-    lowSplit.type = 'lowpass';
-    lowSplit.frequency.value = 160;
-
-    const highSplit = offline.createBiquadFilter();
-    highSplit.type = 'highpass';
-    highSplit.frequency.value = 160;
-
-    const lowComp = offline.createDynamicsCompressor();
-    lowComp.threshold.value = -19;
-    lowComp.knee.value = 10;
-    lowComp.ratio.value = Math.min(8, cfg.lowCompRatio * intensity);
-    lowComp.attack.value = 0.025;
-    lowComp.release.value = 0.16;
-
-    const highComp = offline.createDynamicsCompressor();
-    highComp.threshold.value = -17;
-    highComp.knee.value = 12;
-    highComp.ratio.value = Math.min(6, (cfg.lowCompRatio * 0.75) * intensity);
-    highComp.attack.value = 0.012;
-    highComp.release.value = 0.14;
-
-    const mbSum = offline.createGain();
-    airShelf.connect(lowSplit);
-    airShelf.connect(highSplit);
-    lowSplit.connect(lowComp);
-    highSplit.connect(highComp);
-    lowComp.connect(mbSum);
-    highComp.connect(mbSum);
-
-    const glueComp = offline.createDynamicsCompressor();
-    glueComp.threshold.value = -15;
-    glueComp.knee.value = 14;
-    glueComp.ratio.value = cfg.glueRatio;
-    glueComp.attack.value = 0.015;
-    glueComp.release.value = 0.20;
-
-    const nyComp = offline.createDynamicsCompressor();
-    nyComp.threshold.value = -28;
-    nyComp.knee.value = 6;
-    nyComp.ratio.value = 8;
-    nyComp.attack.value = 0.005;
-    nyComp.release.value = 0.12;
-
-    const nyGain = offline.createGain();
-    nyGain.gain.value = cfg.nyMix * intensity;
-
-    const busSum = offline.createGain();
-    mbSum.connect(glueComp);
-    mbSum.connect(nyComp);
-    nyComp.connect(nyGain);
-    glueComp.connect(busSum);
-    nyGain.connect(busSum);
+    const tapeRollOff = offline.createBiquadFilter();
+    tapeRollOff.type = 'lowpass';
+    tapeRollOff.frequency.value = (presetName === 'tape') ? Math.max(7500, 15000 - 5500 * intensity) : 20000;
 
     const saturator = offline.createWaveShaper();
     const effDrive = 1 + (cfg.drive - 1) * intensity;
@@ -787,24 +750,21 @@
     const makeupGain = offline.createGain();
     makeupGain.gain.value = 1 + (cfg.gain - 1) * intensity;
 
-    const softLimiter = offline.createDynamicsCompressor();
-    softLimiter.threshold.value = -3.0;
-    softLimiter.knee.value = 4;
-    softLimiter.ratio.value = 8;
-    softLimiter.attack.value = 0.004;
-    softLimiter.release.value = 0.09;
-
     const brickwall = offline.createDynamicsCompressor();
-    brickwall.threshold.value = -0.8;
+    brickwall.threshold.value = -1.0;
     brickwall.knee.value = 0;
     brickwall.ratio.value = 20;
     brickwall.attack.value = 0.001;
-    brickwall.release.value = 0.06;
+    brickwall.release.value = 0.07;
 
-    busSum.connect(saturator);
+    compBus.connect(subShelf);
+    subShelf.connect(mudCut);
+    mudCut.connect(presPeak);
+    presPeak.connect(airShelf);
+    airShelf.connect(tapeRollOff);
+    tapeRollOff.connect(saturator);
     saturator.connect(makeupGain);
-    makeupGain.connect(softLimiter);
-    softLimiter.connect(brickwall);
+    makeupGain.connect(brickwall);
     brickwall.connect(offline.destination);
 
     source.start(0);
@@ -812,7 +772,7 @@
 
     if (cfg.width !== 1.0 && rendered.numberOfChannels === 2) {
       const effWidth = 1 + (cfg.width - 1) * intensity;
-      applyMidSideWidth(rendered, effWidth);
+      applyMidSideWidth(rendered, effWidth, presetName === 'spatial' || presetName === 'cinematic');
     }
     return rendered;
   }
@@ -828,13 +788,17 @@
     return curve;
   }
 
-  function applyMidSideWidth(buffer, width) {
+  function applyMidSideWidth(buffer, width, addSpace = false) {
     const L = buffer.getChannelData(0);
     const R = buffer.getChannelData(1);
     const ceiling = 0.966;
+    const delaySamples = Math.floor(buffer.sampleRate * 0.014);
     for (let i = 0; i < L.length; i++) {
       const mid = (L[i] + R[i]) * 0.5;
-      const side = (L[i] - R[i]) * 0.5 * width;
+      let side = (L[i] - R[i]) * 0.5 * width;
+      if (addSpace && i > delaySamples) {
+        side += (L[i - delaySamples] - R[i - delaySamples]) * 0.16 * (width - 1);
+      }
       L[i] = Math.max(-ceiling, Math.min(ceiling, mid + side));
       R[i] = Math.max(-ceiling, Math.min(ceiling, mid - side));
     }
@@ -891,4 +855,3 @@
 </script>
 </body>
 </html>
-
