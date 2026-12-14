@@ -1,49 +1,36 @@
 name: Add Fullscreen Ad
 on:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   patch:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Inject Fullscreen Ad after download
+      - name: Inject Ad
         run: |
           python3 -c '
           with open("index.html", "r", encoding="utf-8") as f:
               html = f.read()
-
-          ad_code = """
-          setTimeout(() => {
-              if (window.yaContextCb) {
-                  window.yaContextCb.push(() => {
-                      Ya.Context.AdvManager.render({
-                          "blockId": "R-A-20663125-1",
-                          "type": "fullscreen",
-                          "platform": "touch"
-                      });
-                  });
-              }
-          }, 1500);
-          """
-
+          ad = "\nsetTimeout(() => { if (window.yaContextCb) { window.yaContextCb.push(() => { Ya.Context.AdvManager.render({ \"blockId\": \"R-A-20663125-1\", \"type\": \"fullscreen\", \"platform\": \"touch\" }); }); } }, 1500);\n"
           if "R-A-20663125-1" not in html:
               if ".click();" in html:
-                  idx = html.rfind(".click();")
-                  end_line = html.find("\n", idx)
-                  html = html[:end_line+1] + ad_code + html[end_line+1:]
+                  i = html.rfind(".click();")
+                  e = html.find("\n", i)
+                  html = html[:e+1] + ad + html[e+1:]
               elif "a.download" in html:
-                  idx = html.rfind("a.download")
-                  end_line = html.find("\n", idx)
-                  html = html[:end_line+1] + ad_code + html[end_line+1:]
-
+                  i = html.rfind("a.download")
+                  e = html.find("\n", i)
+                  html = html[:e+1] + ad + html[e+1:]
           with open("index.html", "w", encoding="utf-8") as f:
               f.write(html)
           '
-      - name: Commit changes
+      - name: Commit
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@https://github.com"
           git add index.html
-          git diff --staged --quiet || git commit -m "Add fullscreen ad after download"
+          git diff --staged --quiet || git commit -m "Add ad"
           git push
           
