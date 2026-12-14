@@ -1,4 +1,4 @@
-name: Clean Export WAV Sound
+name: Clean Modal and Crystal Audio
 on:
   push:
     paths:
@@ -10,31 +10,31 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Remove export clipping
+      - name: Remove ad box and clean export audio
         run: |
           python3 - << 'EOF'
           with open('index.html', 'r', encoding='utf-8') as f:
               s = f.read()
 
-          # 1. Мягкая параллельная компрессия без перегруза входа
-          s = s.replace("nyGain.gain.value = Math.min(1.2, cfg.nyMix * intensity);", "nyGain.gain.value = Math.min(0.45, cfg.nyMix * intensity * 0.5);")
+          # 1. Прячем пустой квадрат в окне рендера (реклама будет только во весь экран)
+          s = s.replace('<div class="ad-slot" id="yandex_rtb_R-A-XXXXXX-1">Реклама Яндекс РСЯ</div>', '')
 
-          # 2. Убираем лишний буст громкости перед лимитером, который вызывал хрип
-          s = s.replace("makeupGain.gain.value = 1 + (cfg.gain - 1) * Math.min(1.6, intensity);", "makeupGain.gain.value = 1 + (cfg.gain - 1) * Math.min(0.85, intensity * 0.65);")
-
-          # 3. Мягкий студийный лимитер с запасом -1.5 dB (без цифрового клиппинга)
-          s = s.replace("brickwall.threshold.value = -0.8;", "brickwall.threshold.value = -1.5;")
-          s = s.replace("brickwall.knee.value = 0;", "brickwall.knee.value = 3;")
-          s = s.replace("brickwall.release.value = 0.06;", "brickwall.release.value = 0.12;")
+          # 2. Убираем фоновый хрип при рендере WAV (смягчаем сатуратор, NY-компрессию и буст)
+          s = s.replace("const effDrive = Math.max(1.02, 1 + (cfg.drive - 1) * intensity * 0.55);", "const effDrive = Math.max(1.01, 1 + (cfg.drive - 1) * intensity * 0.25);")
+          s = s.replace("const effDrive = 1 + (cfg.drive - 1) * intensity;", "const effDrive = Math.max(1.01, 1 + (cfg.drive - 1) * intensity * 0.25);")
+          s = s.replace("nyGain.gain.value = Math.min(1.2, cfg.nyMix * intensity);", "nyGain.gain.value = Math.min(0.35, cfg.nyMix * intensity * 0.4);")
+          s = s.replace("makeupGain.gain.value = 1 + (cfg.gain - 1) * Math.min(1.6, intensity);", "makeupGain.gain.value = 1 + (cfg.gain - 1) * Math.min(0.75, intensity * 0.55);")
+          s = s.replace("brickwall.threshold.value = -0.8;", "brickwall.threshold.value = -1.8;")
+          s = s.replace("brickwall.knee.value = 0;", "brickwall.knee.value = 4;")
 
           with open('index.html', 'w', encoding='utf-8') as f:
               f.write(s)
           EOF
-      - name: Commit clean export
+      - name: Commit clean UI and audio
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@https://github.com"
           git add index.html
-          git commit -m "Eliminate export clipping and match live clean sound"
+          git commit -m "Remove inner ad slot for fullscreen-only ads and clean WAV output"
           git push
           
