@@ -386,7 +386,18 @@
     };
   });
 
-  intensitySlider.oninput = () => {
+  function syncSliderUI() {
+  const pct = ((intensityPct - 15) / 85) * 100;
+  intensitySlider.style.setProperty('background', `linear-gradient(90deg, #f5b041 ${pct}%, rgba(255,255,255,0.15) ${pct}%)`, 'important');
+  intValue.textContent = intensityPct + '%';
+  if (typeof updateLiveDSP === 'function') updateLiveDSP();
+}
+window.addEventListener('DOMContentLoaded', syncSliderUI);
+intensitySlider.addEventListener('input', () => {
+  intensityPct = parseInt(intensitySlider.value, 10);
+  syncSliderUI();
+});
+intensitySlider.oninput = () => {
     intensityPct = parseInt(intensitySlider.value, 10);
     intValue.textContent = intensityPct + '%'; intensitySlider.style.background = `linear-gradient(90deg, #f5b041 ${((intensityPct - 15) / 85) * 100}%, rgba(255,255,255,0.15) ${((intensityPct - 15) / 85) * 100}%)`; if (typeof updateLiveDSP === 'function') updateLiveDSP(); updateLiveDSP();
     const pct = ((intensityPct - 15) / 85) * 100;
@@ -488,7 +499,7 @@
   function updateLiveDSP() {
     if (!liveNodes || !playCtx) return;
     const cfg = STUDIO_PRESETS[selectedPreset] || STUDIO_PRESETS.universal;
-    const intensity = 0.25 + ((intensityPct - 15) / 85) * 1.15;
+    const intensity = 0.10 + Math.pow((intensityPct - 15) / 85, 1.2) * 1.65;
     const t = playCtx.currentTime;
     const isMaster = (mode === 'mastered');
     liveNodes.hp.frequency.setTargetAtTime(isMaster ? cfg.hp : 20, t, 0.02);
