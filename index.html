@@ -615,7 +615,11 @@
     a.click();
     renderModal.style.display = 'none';
   };
-    const STUDIO_PRESETS = {
+    
+
+    
+
+  const STUDIO_PRESETS = {
     universal: { hp: 28, subFreq: 85, subGain: 2.0, mudFreq: 310, mudGain: -1.4, presFreq: 2800, presGain: 1.2, airFreq: 11500, airGain: 2.2, lowCompRatio: 3.2, glueRatio: 2.6, nyMix: 0.16, drive: 1.16, gain: 1.18, width: 1.10 },
     fire:      { hp: 30, subFreq: 68, subGain: 4.4, mudFreq: 290, mudGain: -2.2, presFreq: 2500, presGain: 1.5, airFreq: 11000, airGain: 2.6, lowCompRatio: 4.5, glueRatio: 3.2, nyMix: 0.24, drive: 1.28, gain: 1.24, width: 1.06 },
     clarity:   { hp: 55, subFreq: 95, subGain: 0.8, mudFreq: 340, mudGain: -2.5, presFreq: 3400, presGain: 3.4, airFreq: 12000, airGain: 3.8, lowCompRatio: 2.8, glueRatio: 2.4, nyMix: 0.12, drive: 1.10, gain: 1.16, width: 1.14 },
@@ -626,7 +630,7 @@
     cinematic: { hp: 24, subFreq: 60, subGain: 4.2, mudFreq: 280, mudGain: -1.8, presFreq: 2200, presGain: 1.2, airFreq: 11500, airGain: 2.8, lowCompRatio: 3.8, glueRatio: 3.0, nyMix: 0.22, drive: 1.22, gain: 1.20, width: 1.32 }
   };
 
-  async function processStudioChain(buffer, presetName, intensity) {
+  async function processStudioChain(buffer, presetName, intensity, oversampleMode = '2x') {
     const cfg = STUDIO_PRESETS[presetName] || STUDIO_PRESETS.universal;
     const offline = new OfflineAudioContext(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
     const source = offline.createBufferSource();
@@ -721,7 +725,7 @@
     const saturator = offline.createWaveShaper();
     const effDrive = 1 + (cfg.drive - 1) * intensity;
     saturator.curve = makeAnalogCurve(effDrive);
-    saturator.oversample = '4x';
+    saturator.oversample = oversampleMode;
 
     const makeupGain = offline.createGain();
     makeupGain.gain.value = 1 + (cfg.gain - 1) * intensity;
@@ -830,4 +834,4 @@
 </script>
 </body>
 </html>
-  
+
