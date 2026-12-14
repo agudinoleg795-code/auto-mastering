@@ -329,7 +329,7 @@
   <div class="modal-card">
     <h3 id="renderTitle">Студийный мастеринг... 0%</h3>
     <div class="progress-wrap"><div class="progress-bar" id="progressBar"></div></div>
-    <div class="ad-slot" id="yandex_rtb_R-A-XXXXXX-1">Реклама Яндекс РСЯ</div>
+    
     <button class="modal-action-btn" id="finishModalBtn" style="display:none;">✅ Скачать готовый трек</button>
   </div>
         </div>
@@ -769,7 +769,7 @@ intensitySlider.oninput = () => {
     tapeRollOff.frequency.value = (presetName === 'tape') ? Math.max(7500, 15000 - 5500 * intensity) : 20000;
 
     const saturator = offline.createWaveShaper();
-    const effDrive = Math.max(1.02, 1 + (cfg.drive - 1) * intensity * 0.55);
+    const effDrive = Math.max(1.01, 1 + (cfg.drive - 1) * intensity * 0.25);
     saturator.curve = makeAnalogCurve(effDrive);
     saturator.oversample = oversampleMode;
 
